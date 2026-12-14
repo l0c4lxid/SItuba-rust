@@ -1,0 +1,6 @@
+[application]
+name = "SITUBA"
+
+[bundle]
+identifier = "id.go.situba.app"
+publisher = "SITUBA"
