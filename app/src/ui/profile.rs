@@ -5,7 +5,7 @@ use situba_core::BUCKET_AVATARS;
 use uuid::Uuid;
 
 use crate::state::AppContext;
-use crate::ui::components::{initials, pick_file, text_or_dash, Loading};
+use crate::ui::components::{initials, pick_file, Loading};
 use crate::ui::icons::{Icon, UiIcon};
 
 const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
@@ -18,11 +18,20 @@ pub fn ProfileView() -> Element {
     };
 
     let mut name = use_signal(|| profile.name.clone());
+    let mut organization = use_signal(|| profile.organization.clone().unwrap_or_default());
+    let mut nik = use_signal(|| profile.nik.clone().unwrap_or_default());
     let mut address = use_signal(|| profile.address.clone().unwrap_or_default());
     let mut notes = use_signal(|| profile.notes.clone().unwrap_or_default());
     let mut error = use_signal(|| None::<String>);
     let mut saving = use_signal(|| false);
     let mut uploading_avatar = use_signal(|| false);
+
+    let mut new_password = use_signal(String::new);
+    let mut confirm_password = use_signal(String::new);
+    let mut show_pw = use_signal(|| false);
+    let mut show_pw_confirm = use_signal(|| false);
+    let mut pw_busy = use_signal(|| false);
+    let mut pw_error = use_signal(|| None::<String>);
 
     let avatar_url = profile
         .avatar_path
@@ -98,6 +107,7 @@ pub fn ProfileView() -> Element {
         });
     };
 
+    let ctx_save_outer = ctx.clone();
     let save = move |evt: FormEvent| {
         evt.prevent_default();
         if saving() {
@@ -110,25 +120,65 @@ pub fn ProfileView() -> Element {
         saving.set(true);
         error.set(None);
 
-        let client = ctx.client.clone();
-        let token = ctx.token().unwrap_or_default();
+        let client = ctx_save_outer.client.clone();
+        let token = ctx_save_outer.token().unwrap_or_default();
         let id = profile.id;
         let patch = json!({
             "name": name().trim(),
+            "organization": optional(&organization()),
+            "nik": optional(&nik()),
             "address": optional(&address()),
             "notes": optional(&notes()),
         });
-        let ctx = ctx.clone();
+        let ctx_save = ctx_save_outer.clone();
         spawn(async move {
             match client.update_profile(&token, id, &patch).await {
                 Ok(updated) => {
-                    ctx.set_profile(updated);
-                    ctx.notify("Profil berhasil diperbarui.");
+                    ctx_save.set_profile(updated);
+                    ctx_save.notify("Profil berhasil diperbarui.");
                     saving.set(false);
                 }
                 Err(error_value) => {
                     error.set(Some(error_value.user_message()));
                     saving.set(false);
+                }
+            }
+        });
+    };
+
+    let ctx_pw = ctx.clone();
+    let change_password = move |evt: FormEvent| {
+        evt.prevent_default();
+        if pw_busy() {
+            return;
+        }
+        let pw = new_password();
+        let cpw = confirm_password();
+        if pw.chars().count() < 6 {
+            pw_error.set(Some("Password baru minimal 6 karakter.".into()));
+            return;
+        }
+        if pw != cpw {
+            pw_error.set(Some("Konfirmasi password tidak cocok.".into()));
+            return;
+        }
+        pw_busy.set(true);
+        pw_error.set(None);
+
+        let client = ctx_pw.client.clone();
+        let token = ctx_pw.token().unwrap_or_default();
+        let ctx_done = ctx_pw.clone();
+        spawn(async move {
+            match client.update_password(&token, &pw).await {
+                Ok(()) => {
+                    new_password.set(String::new());
+                    confirm_password.set(String::new());
+                    ctx_done.notify("Password akun berhasil diperbarui.");
+                    pw_busy.set(false);
+                }
+                Err(e) => {
+                    pw_error.set(Some(e.user_message()));
+                    pw_busy.set(false);
                 }
             }
         });
@@ -177,25 +227,24 @@ pub fn ProfileView() -> Element {
             }
         }
 
-        form { onsubmit: save,
-            if let Some(message) = error() {
-                div { class: "alert alert-error",
-                    UiIcon { icon: Icon::Alert, size: 18 }
-                    span { "{message}" }
-                }
-            }
-
-            div { class: "form-grid",
-                // Left 7 cols: Detail Profil
-                div { class: "span-7",
-                    div { class: "glass-card", style: "height:100%;",
-                        div { class: "card-head", style: "justify-content:flex-start;align-items:center;",
-                            div { class: "stat-icon-box", UiIcon { icon: Icon::UserSettings, size: 22 } }
-                            div {
-                                h3 { class: "card-title", "Detail Profil" }
-                                p { class: "card-sub", "Perbarui identitas dan informasi tambahan Anda." }
-                            }
+        div { class: "form-grid",
+            // Left 7 cols: Detail Profil
+            form { class: "span-7", onsubmit: save,
+                div { class: "glass-card", style: "height:100%;display:flex;flex-direction:column;",
+                    div { class: "card-head", style: "justify-content:flex-start;align-items:center;",
+                        div { class: "stat-icon-box", UiIcon { icon: Icon::UserSettings, size: 22 } }
+                        div {
+                            h3 { class: "card-title", "Detail Profil" }
+                            p { class: "card-sub", "Perbarui identitas dan informasi tambahan Anda." }
                         }
+                    }
+
+                    if let Some(message) = error() {
+                        div { class: "alert alert-error",
+                            UiIcon { icon: Icon::Alert, size: 18 }
+                            span { "{message}" }
+                        }
+                    }
 
                         div { class: "profile-avatar-row",
                             if let Some(url) = avatar_url {
@@ -220,6 +269,7 @@ pub fn ProfileView() -> Element {
                             div { class: "field span-6",
                                 label { "Nama Lengkap" }
                                 input {
+                                    required: true,
                                     value: "{name}",
                                     oninput: move |e| name.set(e.value()),
                                 }
@@ -227,15 +277,17 @@ pub fn ProfileView() -> Element {
                             div { class: "field span-6",
                                 label { "Instansi / Organisasi" }
                                 input {
-                                    readonly: true,
-                                    value: "{text_or_dash(profile.organization.as_deref())}",
+                                    placeholder: "Nama puskesmas / kelurahan / posyandu",
+                                    value: "{organization}",
+                                    oninput: move |e| organization.set(e.value()),
                                 }
                             }
                             div { class: "field span-6",
                                 label { "NIK" }
                                 input {
-                                    readonly: true,
-                                    value: "{text_or_dash(profile.nik.as_deref())}",
+                                    placeholder: "16 digit NIK (opsional)",
+                                    value: "{nik}",
+                                    oninput: move |e| nik.set(e.value()),
                                 }
                             }
                             div { class: "field span-6",
@@ -255,10 +307,20 @@ pub fn ProfileView() -> Element {
                                 }
                             }
                         }
+
+                        div { class: "toolbar", style: "justify-content:flex-end;margin-top:auto;padding-top:16px;",
+                            button {
+                                class: "glass-button-cta",
+                                r#type: "submit",
+                                disabled: saving(),
+                                UiIcon { icon: Icon::Save, size: 16 }
+                                span { if saving() { "Menyimpan…" } else { "Simpan Perubahan" } }
+                            }
+                        }
                     }
                 }
 
-                // Right 5 cols: Akun & Wilayah
+                // Right 5 cols: Akun, Wilayah & Ganti Password
                 div { class: "span-5",
                     div { class: "glass-card", style: "height:100%;",
                         div { class: "card-head", style: "justify-content:flex-start;align-items:center;",
@@ -267,7 +329,7 @@ pub fn ProfileView() -> Element {
                             }
                             div {
                                 h3 { class: "card-title", "Informasi & Keamanan Akun" }
-                                p { class: "card-sub", "Identitas login dan wilayah kerja terdaftar." }
+                                p { class: "card-sub", "Identitas login, wilayah kerja, dan ganti password." }
                             }
                         }
 
@@ -305,22 +367,68 @@ pub fn ProfileView() -> Element {
                             }
                             div { class: "alert alert-warn", style: "margin:4px 0 0;font-style:italic;font-size:12px;",
                                 UiIcon { icon: Icon::Info, size: 15 }
-                                span { "Nomor HP, peran, NIK, dan wilayah kerja hanya dapat diubah oleh administrator." }
+                                span { "Nomor HP, peran, dan wilayah kerja hanya dapat diubah oleh administrator Pemda." }
+                            }
+                        }
+
+                        hr { class: "sep", style: "margin:18px 0;" }
+
+                        form { class: "auth-form", onsubmit: change_password,
+                            h4 { style: "margin:0;font-size:14px;font-weight:700;color:var(--glass-heading);",
+                                "Ganti Password"
+                            }
+                            if let Some(msg) = pw_error() {
+                                div { class: "alert alert-error", style: "margin:0;",
+                                    UiIcon { icon: Icon::Alert, size: 16 }
+                                    span { "{msg}" }
+                                }
+                            }
+                            div { class: "field",
+                                label { r#for: "new-pw", "Password Baru" }
+                                div { class: "pw-wrap",
+                                    input {
+                                        id: "new-pw",
+                                        r#type: if show_pw() { "text" } else { "password" },
+                                        placeholder: "Minimal 6 karakter",
+                                        value: "{new_password}",
+                                        oninput: move |e| new_password.set(e.value()),
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "pw-toggle",
+                                        onclick: move |_| show_pw.set(!show_pw()),
+                                        if show_pw() { "Tutup" } else { "Lihat" }
+                                    }
+                                }
+                            }
+                            div { class: "field",
+                                label { r#for: "confirm-pw", "Konfirmasi Password Baru" }
+                                div { class: "pw-wrap",
+                                    input {
+                                        id: "confirm-pw",
+                                        r#type: if show_pw_confirm() { "text" } else { "password" },
+                                        placeholder: "Ulangi password baru",
+                                        value: "{confirm_password}",
+                                        oninput: move |e| confirm_password.set(e.value()),
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "pw-toggle",
+                                        onclick: move |_| show_pw_confirm.set(!show_pw_confirm()),
+                                        if show_pw_confirm() { "Tutup" } else { "Lihat" }
+                                    }
+                                }
+                            }
+                            button {
+                                class: "btn btn-secondary",
+                                r#type: "submit",
+                                disabled: pw_busy(),
+                                UiIcon { icon: Icon::Lock, size: 15 }
+                                span { if pw_busy() { "Memperbarui…" } else { "Perbarui Password" } }
                             }
                         }
                     }
                 }
-            }
-
-            div { class: "toolbar", style: "justify-content:flex-end;margin-top:20px;",
-                button {
-                    class: "glass-button-cta",
-                    r#type: "submit",
-                    disabled: saving(),
-                    UiIcon { icon: Icon::Save, size: 16 }
-                    span { if saving() { "Menyimpan…" } else { "Simpan Perubahan" } }
-                }
-            }
         }
     }
 }

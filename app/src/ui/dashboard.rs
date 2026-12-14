@@ -19,6 +19,10 @@ pub fn Dashboard(nav: Signal<Screen>) -> Element {
     let profile = ctx.profile.cloned();
     let role = profile.as_ref().map(|p| p.role).unwrap_or(Role::Kader);
     let my_id = profile.as_ref().map(|p| p.id).unwrap_or_default();
+    let has_supervisor = profile
+        .as_ref()
+        .and_then(|p| p.supervisor_id)
+        .is_some();
     let first_name = profile
         .as_ref()
         .and_then(|p| p.name.split_whitespace().next())
@@ -49,7 +53,7 @@ pub fn Dashboard(nav: Signal<Screen>) -> Element {
         None => rsx! { Loading {} },
         Some(Err(message)) => rsx! { ErrorBox { message } },
         Some(Ok((rows, profiles))) => rsx! {
-            DashboardBody { rows, profiles, role, my_id, first_name, nav }
+            DashboardBody { rows, profiles, role, my_id, has_supervisor, first_name, nav }
         },
     }
 }
@@ -79,9 +83,11 @@ fn DashboardBody(
     profiles: Vec<Profile>,
     role: Role,
     my_id: Uuid,
+    has_supervisor: bool,
     first_name: String,
     nav: Signal<Screen>,
 ) -> Element {
+    let mut selected_rw = use_signal(|| "ALL".to_string());
     let now = Utc::now();
     let mut sorted_rows = rows.clone();
     sorted_rows.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -328,7 +334,116 @@ fn DashboardBody(
     let recent: Vec<&Screening> = sorted_rows.iter().take(5).collect();
     let recent_suspect_count = recent.iter().filter(|s| is_suspect(s)).count();
 
+    // Pemda: Persebaran per Kelurahan (top 8 by total screenings)
+    let mut kel_agg: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for s in sorted_rows.iter() {
+        if let Some(area) = s
+            .patient_address_kelurahan
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            let entry = kel_agg.entry(area.to_string()).or_insert((0, 0));
+            if is_suspect(s) {
+                entry.0 += 1;
+            } else {
+                entry.1 += 1;
+            }
+        }
+    }
+    let mut kelurahan_bars: Vec<(String, usize, usize)> = kel_agg
+        .into_iter()
+        .map(|(label, (sus, ok))| (label, sus, ok))
+        .collect();
+    kelurahan_bars.sort_by(|a, b| (b.1 + b.2).cmp(&(a.1 + a.2)).then_with(|| a.0.cmp(&b.0)));
+    kelurahan_bars.truncate(8);
+
+    // Kelurahan: Top Kader Skrining + RW/RT distribution
+    let mut kader_agg: BTreeMap<Uuid, (usize, usize)> = BTreeMap::new();
+    for s in sorted_rows.iter() {
+        let entry = kader_agg.entry(s.kader_id).or_insert((0, 0));
+        if is_suspect(s) {
+            entry.0 += 1;
+        } else {
+            entry.1 += 1;
+        }
+    }
+    let mut top_kader_bars: Vec<(String, usize, usize)> = kader_agg
+        .into_iter()
+        .map(|(kid, (sus, ok))| {
+            let label = kader_map
+                .get(&kid)
+                .cloned()
+                .unwrap_or_else(|| "Kader".to_string());
+            (label, sus, ok)
+        })
+        .collect();
+    top_kader_bars.sort_by(|a, b| (b.1 + b.2).cmp(&(a.1 + a.2)).then_with(|| a.0.cmp(&b.0)));
+    top_kader_bars.truncate(8);
+
+    let mut rw_set: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for s in sorted_rows.iter() {
+        if let Some(rw) = clean_code(s.patient_address_rw.as_deref()) {
+            rw_set.insert(rw);
+        }
+    }
+    let rw_options: Vec<String> = rw_set.into_iter().collect();
+
+    let active_rw = selected_rw();
+    let mut rw_rt_agg: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    if active_rw == "ALL" {
+        for s in sorted_rows.iter() {
+            let key = clean_code(s.patient_address_rw.as_deref())
+                .map(|v| format!("RW {v}"))
+                .unwrap_or_else(|| "Tanpa RW".to_string());
+            let entry = rw_rt_agg.entry(key).or_insert((0, 0));
+            if is_suspect(s) {
+                entry.0 += 1;
+            } else {
+                entry.1 += 1;
+            }
+        }
+    } else {
+        for s in sorted_rows.iter() {
+            if clean_code(s.patient_address_rw.as_deref()).as_deref() == Some(active_rw.as_str()) {
+                let key = clean_code(s.patient_address_rt.as_deref())
+                    .map(|v| format!("RT {v}"))
+                    .unwrap_or_else(|| "Tanpa RT".to_string());
+                let entry = rw_rt_agg.entry(key).or_insert((0, 0));
+                if is_suspect(s) {
+                    entry.0 += 1;
+                } else {
+                    entry.1 += 1;
+                }
+            }
+        }
+    }
+    let mut rw_rt_bars: Vec<(String, usize, usize)> = rw_rt_agg
+        .into_iter()
+        .map(|(label, (sus, ok))| (label, sus, ok))
+        .collect();
+    rw_rt_bars.sort_by(|a, b| {
+        let a_empty = a.0.starts_with("Tanpa ");
+        let b_empty = b.0.starts_with("Tanpa ");
+        a_empty.cmp(&b_empty).then_with(|| a.0.cmp(&b.0))
+    });
+
     rsx! {
+        if role == Role::Kelurahan && !has_supervisor {
+            div { class: "alert alert-warn", style: "justify-content:space-between;flex-wrap:wrap;gap:12px;",
+                div { style: "display:flex;align-items:center;gap:10px;",
+                    UiIcon { icon: Icon::Alert, size: 18 }
+                    span { "Akun Anda belum disetujui oleh Puskesmas. Silakan ajukan kemitraan di menu Puskesmas Mitra." }
+                }
+                button {
+                    class: "btn btn-secondary btn-sm",
+                    onclick: move |_| nav.set(Screen::Puskesmas),
+                    UiIcon { icon: Icon::Link, size: 14 }
+                    span { "Buka Puskesmas Mitra" }
+                }
+            }
+        }
+
         // Hero Glass Card matching dashboard.blade.php
         section { class: "glass-card hero-card",
             div { class: "hero-grid",
@@ -431,17 +546,35 @@ fn DashboardBody(
 
         // 2-Column Charts
         section { class: "chart-grid-2",
-            div { class: "glass-card",
-                div { class: "chart-head",
-                    div {
-                        h3 { class: "card-title", "Tren Skrining Bulanan" }
-                        p { class: "card-sub", "Total skrining 6 bulan terakhir" }
+            if role == Role::Pemda && !kelurahan_bars.is_empty() {
+                div { class: "glass-card",
+                    div { class: "chart-head",
+                        div {
+                            h3 { class: "card-title", "Persebaran per Kelurahan" }
+                            p { class: "card-sub", "Proporsi suspek vs non suspek per kelurahan" }
+                        }
+                        div { class: "chart-icon-pill pill-emerald",
+                            UiIcon { icon: Icon::MapPin, size: 19 }
+                        }
                     }
-                    div { class: "chart-icon-pill pill-emerald",
-                        UiIcon { icon: Icon::Chart, size: 19 }
+                    HorizontalStackedBars {
+                        rows: kelurahan_bars,
+                        empty_label: "Belum ada data kelurahan.",
                     }
                 }
-                MonthlyLineChart { buckets: months.clone() }
+            } else {
+                div { class: "glass-card",
+                    div { class: "chart-head",
+                        div {
+                            h3 { class: "card-title", "Tren Skrining Bulanan" }
+                            p { class: "card-sub", "Total skrining 6 bulan terakhir" }
+                        }
+                        div { class: "chart-icon-pill pill-emerald",
+                            UiIcon { icon: Icon::Chart, size: 19 }
+                        }
+                    }
+                    MonthlyLineChart { buckets: months.clone() }
+                }
             }
 
             div { class: "glass-card",
@@ -455,6 +588,48 @@ fn DashboardBody(
                     }
                 }
                 SuspectStackedChart { buckets: months }
+            }
+        }
+
+        if role == Role::Kelurahan {
+            section { class: "chart-grid-2",
+                div { class: "glass-card",
+                    div { class: "chart-head",
+                        div {
+                            h3 { class: "card-title", "Top Kader Skrining" }
+                            p { class: "card-sub", "Kader dengan jumlah skrining terbanyak" }
+                        }
+                        div { class: "chart-icon-pill pill-emerald",
+                            UiIcon { icon: Icon::Trophy, size: 19 }
+                        }
+                    }
+                    HorizontalStackedBars {
+                        rows: top_kader_bars,
+                        empty_label: "Belum ada aktivitas kader di kelurahan ini.",
+                    }
+                }
+
+                div { class: "glass-card",
+                    div { class: "chart-head",
+                        div {
+                            h3 { class: "card-title", "Persebaran Skrining per RW / RT" }
+                            p { class: "card-sub", "Pilih RW untuk melihat rincian per RT" }
+                        }
+                        select {
+                            class: "select",
+                            value: "{selected_rw}",
+                            onchange: move |e| selected_rw.set(e.value()),
+                            option { value: "ALL", "Semua RW" }
+                            for rw in rw_options.iter() {
+                                option { key: "{rw}", value: "{rw}", "RW {rw}" }
+                            }
+                        }
+                    }
+                    HorizontalStackedBars {
+                        rows: rw_rt_bars,
+                        empty_label: "Belum ada data skrining per RW/RT.",
+                    }
+                }
             }
         }
 
@@ -796,6 +971,69 @@ fn SuspectStackedChart(buckets: Vec<MonthBucket>) -> Element {
             span { class: "legend-item",
                 span { class: "legend-swatch", style: "background:#10B981;" }
                 "Tidak Suspek"
+            }
+        }
+    }
+}
+
+fn clean_code(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
+
+#[component]
+fn HorizontalStackedBars(
+    rows: Vec<(String, usize, usize)>,
+    empty_label: &'static str,
+) -> Element {
+    if rows.is_empty() {
+        return rsx! {
+            div { class: "empty", style: "padding:24px 12px;",
+                p { "{empty_label}" }
+            }
+        };
+    }
+
+    let max_total = rows
+        .iter()
+        .map(|(_, sus, ok)| sus + ok)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+
+    rsx! {
+        div { class: "hbar-list",
+            for (label, sus, ok) in rows {
+                {
+                    let total = sus + ok;
+                    let sus_pct = (sus as f64 / max_total as f64) * 100.0;
+                    let ok_pct = (ok as f64 / max_total as f64) * 100.0;
+                    rsx! {
+                        div { key: "{label}", class: "hbar-row",
+                            span { class: "hbar-label", title: "{label}", "{label}" }
+                            div { class: "hbar-track", title: "{label}: {sus} suspek, {ok} non suspek",
+                                if sus > 0 {
+                                    div { class: "hbar-fill-sus", style: "width:{sus_pct:.1}%;" }
+                                }
+                                if ok > 0 {
+                                    div { class: "hbar-fill-ok", style: "width:{ok_pct:.1}%;" }
+                                }
+                            }
+                            span { class: "hbar-val", "{total} ({sus}S)" }
+                        }
+                    }
+                }
+            }
+        }
+        div { class: "chart-legend",
+            span { class: "legend-item",
+                span { class: "legend-swatch", style: "background:#EF4444;" }
+                "Suspek"
+            }
+            span { class: "legend-item",
+                span { class: "legend-swatch", style: "background:#10B981;" }
+                "Non Suspek"
             }
         }
     }

@@ -1,0 +1,60 @@
+# Rust / Cargo / Dioxus build artifacts
+/target/
+**/target/
+**/*.rs.bk
+*.pdb
+*.exe
+*.dll
+*.so
+*.dylib
+.dx/
+dist/
+bundle/
+public/wasm/
+**/pkg/
+
+# Android / Mobile build outputs (Wave 3)
+*.apk
+*.aab
+*.keystore
+*.jks
+local.properties
+.gradle/
+android/build/
+android/.gradle/
+
+# Secrets, environment & local runtime state
+.env
+.env.*
+!.env.example
+config.json
+session.json
+*.secret
+*.key
+*.pem
+*service_role*
+
+# Supabase CLI temporary files
+supabase/.temp/
+supabase/.branches/
+.supabase/
+
+# Tool caches, generated exports & scratch files
+.cache/
+audit.jsonl
+.rust-anything/
+*.xlsx
+*.csv
+*.log
+*.tmp
+*.bak
+
+# IDE & OS metadata
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

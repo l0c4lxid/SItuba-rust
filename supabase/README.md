@@ -2,81 +2,63 @@
 
 Project: `ulscxfhztlbxgpbsaxdr` (`https://ulscxfhztlbxgpbsaxdr.supabase.co`).
 
-Everything the Kader app needs is in `public`. The app connects directly with the anon
-(publishable) key; RLS decides what each signed-in user can read or change.
+Seluruh backend aplikasi SITUBA Rust berada di Postgres + Auth + Storage proyek Supabase ini. Klien hanya memakai **anon / publishable key**; RLS dan trigger database menjaga otorisasi per peran (`pemda`, `puskesmas`, `kelurahan`, `kader`).
 
-## Files
+## Migrations & Seed Files
 
-| File | Purpose |
-| --- | --- |
-| `migrations/0001_init.sql` | Enums, tables, triggers, RLS policies, grants, `materials` bucket |
-| `seed-auth.sql` | Demo `auth.users` + phone identities (password `password123`) |
-| `seed.sql` | Demo profiles, screenings, material row (run after `seed-auth.sql`) |
+Jalankan file migrasi dan seed secara berurutan:
 
-## Apply
+| File | Tujuan | Status Live DB |
+| --- | --- | --- |
+| `migrations/0001_init.sql` | Enum `user_role`, tabel `profiles`, `patient_screenings`, `materials`, RLS awal, trigger | Applied |
+| `migrations/0002_roles_and_rls.sql` | Kebijakan RLS multi-peran (`pemda`, `puskesmas`, `kelurahan`, `kader`) + helper `private` | Applied |
+| `migrations/0003_storage_and_media.sql` | Bucket Storage (`materials`, `screening-photos`, `avatars`) + kebijakan akses | Applied |
+| `migrations/0004_full_feature_parity.sql` | `pending_supervisor_id`, helper anti-rekursi (`private.is_puskesmas_kelurahan`, `private.user_supervisor_id`), update `guard_profile_update()`, RPC `registration_options()`, trigger `handle_new_user_registration()`, tabel `news_posts` + `guard_news_post_write()` + bucket `news-images` | Applied (`full_feature_parity`) |
+| `seed-auth.sql` | Akun demo di `auth.users` & `auth.identities` (password `password123`) | Seeded |
+| `seed.sql` | Profil demo, contoh skrining, dan row awal `materials` | Seeded |
 
-Use the Supabase CLI from this folder:
+### Apply via Supabase CLI
 
-```bat
+```powershell
 supabase link --project-ref ulscxfhztlbxgpbsaxdr
 supabase db push
 supabase db execute --file seed-auth.sql
 supabase db execute --file seed.sql
 ```
 
-Or paste the three files into the Studio SQL editor **in this order**:
+> Catatan: `seed-auth.sql` menulis langsung ke schema `auth` hanya untuk demo awal. Jangan pernah menggunakan `service_role` key di dalam aplikasi klien.
 
-1. `migrations/0001_init.sql`
-2. `seed-auth.sql`
-3. `seed.sql`
+## Demo Accounts
 
-`seed-auth.sql` writes to the `auth` schema directly. That is acceptable for a trusted
-demo seed. For real accounts, create the auth user with the Admin API or the dashboard and
-insert the matching `public.profiles` row; never ship the service role key in the app.
+Seluruh akun demo menggunakan password `password123`:
 
-## Accounts
-
-All demo accounts use the password `password123`.
-
-| Role | Local phone | Auth phone |
+| Peran | Nomor Lokal | Format Auth |
 | --- | --- | --- |
 | Pemda | `081200000001` | `+6281200000001` |
 | Puskesmas | `081200000002` | `+6281200000002` |
 | Kelurahan | `081200000003` | `+6281200000003` |
-| Kader RW 001 | `081200000004` | `+6281200000004` |
-| Kader RW 001 | `081200000005` | `+6281200000005` |
+| Kader 1 | `081200000004` | `+6281200000004` |
+| Kader 2 | `081200000005` | `+6281200000005` |
 
-The app normalizes `08xx` to `+628xx` before calling `auth/v1/token?grant_type=password`.
+## Auth & Self-Registration
 
-## Auth settings
+- Aplikasi menormalisasi nomor `08xx` menjadi `+628xx` dan memakai email sintetis `{628...}@situba.invalid` pada Supabase Auth (`mailer_autoconfirm: true`).
+- Halaman `Register` memanggil RPC `public.registration_options()` (tersedia untuk `anon` & `authenticated`) guna mengambil daftar Puskesmas dan Kelurahan aktif.
+- Pendaftaran mandiri (`POST /auth/v1/signup`) memicu trigger `public.handle_new_user_registration()` yang otomatis membuat row di `public.profiles` dengan `is_active = false`. Klien langsung memanggil `sign_out()` bila sesi terbentuk sehingga akun baru wajib diverifikasi terlebih dahulu sebelum dapat masuk.
+- Ganti password pengguna aktif dilakukan lewat `PUT /auth/v1/user`.
 
-- Phone provider must allow password sign-in. Email sign-in is not used.
-- Phone confirmation is already set on the seeded users, so no SMS/OTP is sent.
-- Self-registration is not exposed by the app.
+## Storage Buckets
 
-## Storage
+| Bucket | Akses | Kegunaan |
+| --- | --- | --- |
+| `materials` | Public read, Pemda write | PDF panduan & gambar halaman flipbook (sudah terisi `lembar-balik.pdf`) |
+| `screening-photos` | Private (signed URL) | Foto dokumentasi pasien saat skrining |
+| `avatars` | Public read, own write | Foto profil pengguna |
+| `news-images` | Public read, owner/Pemda write | Gambar sampul artikel `news_posts` |
 
-The migration creates a public `materials` bucket. Upload the Laravel PDF:
+## Security & RLS Notes
 
-```bat
-supabase storage cp "..\public\pdf\Lembar balik.pdf" ss:///materials/lembar-balik.pdf
-```
-
-`seed.sql` points the demo material row at
-`https://ulscxfhztlbxgpbsaxdr.supabase.co/storage/v1/object/public/materials/lembar-balik.pdf`.
-Change the row if you upload a different file.
-
-## Client key
-
-Copy the project URL and the **anon / publishable** key into the app config described in
-`../README.md`. The service role key is never used by the client.
-
-## Security notes
-
-- `patient_screenings` is readable and writable only by the Kader who owns the row
-  (`kader_id = auth.uid()`).
-- `profiles` exposes the signed-in user's own row plus active Puskesmas/Kelurahan rows
-  (needed for the Kelurahan dropdown and info screens).
-- A trigger blocks a non-service-role user from changing their own role, phone, active
-  flag, NIK, family card, organization or reporting links.
-- Screening status is not stored. `Suspek TBC` is computed from the 5 `gejala_*` answers.
+- **Anti-Rekursi `profiles`:** Policy pada `public.profiles` memakai helper `SECURITY DEFINER` di schema `private` (`private.is_pemda()`, `private.is_puskesmas_kelurahan()`, `private.user_supervisor_id()`) agar tidak terjadi *infinite recursion* pada Postgres RLS.
+- **`guard_profile_update()`:** Mengizinkan pengguna mengubah `name`, `organization`, `nik`, `address`, `notes`, `avatar_path` (serta Kelurahan mengajukan/membatalkan `pending_supervisor_id` atau melepas `supervisor_id`); perubahan `role`, `phone`, `is_active` secara massal/verifikasi dikendalikan sesuai otoritas Pemda/Puskesmas/Kelurahan.
+- **`news_posts` & `guard_news_post_write()`:** Pengguna terautentikasi dapat membaca berita `published` atau miliknya sendiri; Pemda & Puskesmas dapat melihat berita relevan; hanya Pemda (semua pos) atau Puskesmas (pos miliknya sendiri) yang dapat mengubah status ke `published` atau menarik ke `pending`.
+- **Status Suspek TBC:** Tidak pernah disimpan di tabel; dihitung dinamis dari 5 jawaban `gejala_*` di `situba-core`.

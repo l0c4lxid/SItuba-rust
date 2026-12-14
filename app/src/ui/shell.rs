@@ -7,9 +7,13 @@ use crate::state::AppContext;
 use crate::ui::components::{initials, today_chip_id};
 use crate::ui::dashboard::Dashboard;
 use crate::ui::icons::{situba_logo_src, Icon, UiIcon};
-use crate::ui::info::{MitraInfo, PuskesmasInfo};
-use crate::ui::management::{KaderList, KelurahanBinaanList, UserManagement};
+use crate::ui::info::MitraInfo;
+use crate::ui::management::{
+    KaderDetail, KaderList, KelurahanBinaanDetail, KelurahanBinaanList, UserDetail, UserManagement,
+};
 use crate::ui::materials::Materials;
+use crate::ui::news::{NewsDetail, NewsForm, NewsList};
+use crate::ui::partnerships::{KelurahanPuskesmasMitra, PartnershipEdit, PartnershipList};
 use crate::ui::profile::ProfileView;
 use crate::ui::screenings::{ScreeningDetail, ScreeningEdit, ScreeningForm, ScreeningList};
 
@@ -21,9 +25,18 @@ pub enum Screen {
     Detail(Uuid),
     Edit(Uuid),
     Kaders,
+    KaderDetail(Uuid),
     KelurahanBinaan,
+    KelurahanDetail(Uuid),
     Users,
+    UserDetail(Uuid),
+    Partnerships,
+    PartnershipEdit(Uuid),
     Materials,
+    News,
+    NewsCreate,
+    NewsEdit(Uuid),
+    NewsDetail(Uuid),
     Puskesmas,
     Mitra,
     Profile,
@@ -147,13 +160,16 @@ pub fn Shell() -> Element {
                                 NavItem {
                                     label: "Kelurahan Binaan".to_string(),
                                     icon: Icon::Community,
-                                    active: matches!(screen(), Screen::KelurahanBinaan),
+                                    active: matches!(
+                                        screen(),
+                                        Screen::KelurahanBinaan | Screen::KelurahanDetail(_)
+                                    ),
                                     onclick: move |_| navigate(Screen::KelurahanBinaan),
                                 }
                                 NavItem {
                                     label: "Data Kader".to_string(),
                                     icon: Icon::Group,
-                                    active: matches!(screen(), Screen::Kaders),
+                                    active: matches!(screen(), Screen::Kaders | Screen::KaderDetail(_)),
                                     onclick: move |_| navigate(Screen::Kaders),
                                 }
                                 NavItem {
@@ -176,7 +192,7 @@ pub fn Shell() -> Element {
                                 NavItem {
                                     label: "Data Kader".to_string(),
                                     icon: Icon::Group,
-                                    active: matches!(screen(), Screen::Kaders),
+                                    active: matches!(screen(), Screen::Kaders | Screen::KaderDetail(_)),
                                     onclick: move |_| navigate(Screen::Kaders),
                                 }
                                 NavItem {
@@ -193,8 +209,17 @@ pub fn Shell() -> Element {
                                 NavItem {
                                     label: "Verifikasi Pengguna".to_string(),
                                     icon: Icon::ShieldUser,
-                                    active: matches!(screen(), Screen::Users),
+                                    active: matches!(screen(), Screen::Users | Screen::UserDetail(_)),
                                     onclick: move |_| navigate(Screen::Users),
+                                }
+                                NavItem {
+                                    label: "Kemitraan Wilayah".to_string(),
+                                    icon: Icon::GitMerge,
+                                    active: matches!(
+                                        screen(),
+                                        Screen::Partnerships | Screen::PartnershipEdit(_)
+                                    ),
+                                    onclick: move |_| navigate(Screen::Partnerships),
                                 }
                                 NavItem {
                                     label: "Skrining".to_string(),
@@ -213,6 +238,23 @@ pub fn Shell() -> Element {
                             icon: Icon::BookOpen,
                             active: matches!(screen(), Screen::Materials),
                             onclick: move |_| navigate(Screen::Materials),
+                        }
+
+                        NavItem {
+                            label: if role == Role::Pemda {
+                                "Semua Berita".to_string()
+                            } else {
+                                "Berita".to_string()
+                            },
+                            icon: Icon::Newspaper,
+                            active: matches!(
+                                screen(),
+                                Screen::News
+                                    | Screen::NewsCreate
+                                    | Screen::NewsEdit(_)
+                                    | Screen::NewsDetail(_)
+                            ),
+                            onclick: move |_| navigate(Screen::News),
                         }
 
                         div { class: "sidenav-section-label", "Akun" }
@@ -363,11 +405,32 @@ pub fn Shell() -> Element {
                         Screen::Edit(id) => rsx! {
                             ScreeningEdit { key: "edit-{id}", id, nav: screen }
                         },
-                        Screen::Kaders => rsx! { KaderList {} },
-                        Screen::KelurahanBinaan => rsx! { KelurahanBinaanList {} },
-                        Screen::Users => rsx! { UserManagement {} },
+                        Screen::Kaders => rsx! { KaderList { nav: screen } },
+                        Screen::KaderDetail(id) => rsx! {
+                            KaderDetail { key: "kader-{id}", kader_id: id, nav: screen }
+                        },
+                        Screen::KelurahanBinaan => rsx! { KelurahanBinaanList { nav: screen } },
+                        Screen::KelurahanDetail(id) => rsx! {
+                            KelurahanBinaanDetail { key: "kel-{id}", kelurahan_id: id, nav: screen }
+                        },
+                        Screen::Users => rsx! { UserManagement { nav: screen } },
+                        Screen::UserDetail(id) => rsx! {
+                            UserDetail { key: "user-{id}", user_id: id, nav: screen }
+                        },
+                        Screen::Partnerships => rsx! { PartnershipList { nav: screen } },
+                        Screen::PartnershipEdit(id) => rsx! {
+                            PartnershipEdit { key: "partner-{id}", kelurahan_id: id, nav: screen }
+                        },
                         Screen::Materials => rsx! { Materials {} },
-                        Screen::Puskesmas => rsx! { PuskesmasInfo {} },
+                        Screen::News => rsx! { NewsList { nav: screen } },
+                        Screen::NewsCreate => rsx! { NewsForm { nav: screen, existing_id: None } },
+                        Screen::NewsEdit(id) => rsx! {
+                            NewsForm { key: "news-edit-{id}", nav: screen, existing_id: Some(id) }
+                        },
+                        Screen::NewsDetail(id) => rsx! {
+                            NewsDetail { key: "news-{id}", id, nav: screen }
+                        },
+                        Screen::Puskesmas => rsx! { KelurahanPuskesmasMitra {} },
                         Screen::Mitra => rsx! { MitraInfo {} },
                         Screen::Profile => rsx! { ProfileView {} },
                     }
@@ -417,11 +480,20 @@ fn screen_info(screen: Screen, role: Role) -> (&'static str, &'static str) {
         Screen::NewScreening => ("Skrining Baru", "Catat identitas dan jawaban skrining"),
         Screen::Detail(_) => ("Detail Skrining", "Riwayat jawaban dan identitas pasien"),
         Screen::Edit(_) => ("Ubah Skrining", "Perbarui data skrining pasien"),
-        Screen::Kaders => ("Data Kader", "Pantau dan kelola status aktif kader binaan"),
-        Screen::KelurahanBinaan => ("Kelurahan Binaan", "Daftar kelurahan mitra puskesmas"),
-        Screen::Users => ("Verifikasi Pengguna", "Kelola status aktif pengguna sesuai wilayah"),
+        Screen::Kaders => ("Data Kader", "Pantau, ekspor Excel, dan kelola status aktif kader binaan"),
+        Screen::KaderDetail(_) => ("Detail Kader", "Profil kader dan riwayat skrining yang dicatat"),
+        Screen::KelurahanBinaan => ("Kelurahan Binaan", "Daftar kelurahan mitra dan permohonan binaan puskesmas"),
+        Screen::KelurahanDetail(_) => ("Detail Kelurahan Binaan", "Statistik RW/RT dan skrining wilayah kelurahan"),
+        Screen::Users => ("Verifikasi Pengguna", "Kelola status aktif dan aktivasi massal pengguna"),
+        Screen::UserDetail(_) => ("Detail & Ubah Pengguna", "Perbarui profil, peran wilayah, dan status pengguna"),
+        Screen::Partnerships => ("Kemitraan Wilayah", "Setujui permohonan dan atur pembinaan kelurahan oleh puskesmas"),
+        Screen::PartnershipEdit(_) => ("Atur Puskesmas Pembina", "Pilih atau lepaskan puskesmas pembina untuk kelurahan"),
         Screen::Materials => ("Materi Edukasi", "Buku panduan kader dan lembar balik TBC"),
-        Screen::Puskesmas => ("Puskesmas Mitra", "Puskesmas pembina wilayah Anda"),
+        Screen::News => ("Berita & Testimoni", "Informasi kegiatan lapangan dan publikasi resmi SITUBA"),
+        Screen::NewsCreate => ("Tulis Berita Baru", "Buat berita kegiatan atau testimoni lapangan"),
+        Screen::NewsEdit(_) => ("Ubah Berita", "Perbarui isi atau gambar sampul berita"),
+        Screen::NewsDetail(_) => ("Detail Berita", "Tinjau dan publikasikan berita atau testimoni"),
+        Screen::Puskesmas => ("Puskesmas Mitra", "Ajukan atau lihat kemitraan puskesmas pembina"),
         Screen::Mitra => ("Mitra", "Puskesmas induk dan kelurahan mitra wilayah kerja"),
         Screen::Profile => match role {
             Role::Pemda => ("Profil Pemda", "Data akun dan keamanan akses Pemda"),

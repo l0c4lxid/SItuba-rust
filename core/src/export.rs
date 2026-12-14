@@ -4,8 +4,9 @@
 //! from `Kader\ScreeningController::exportExcel`. NIK, phone, RT and RW are written as
 //! text so Excel does not strip leading zeros.
 
+use crate::auth::display_phone;
 use crate::error::Result;
-use crate::models::Screening;
+use crate::models::{Profile, Screening};
 use crate::screening::{self, EXPORT_LABELS};
 use chrono::{DateTime, Utc};
 use rust_xlsxwriter::{Format, Workbook};
@@ -175,6 +176,53 @@ fn number_or_dash(value: Option<f64>) -> Cell {
     }
 }
 
+/// Export a list of Kader profiles to an `.xlsx` workbook matching Laravel's kader export.
+pub fn export_kaders_workbook(kaders: &[Profile]) -> Result<Vec<u8>> {
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    sheet.set_name("Data Kader")?;
+
+    let bold = Format::new().set_bold();
+    let text = Format::new().set_num_format("@");
+
+    let headings = [
+        "No",
+        "Nama",
+        "Nomor HP",
+        "NIK",
+        "Organisasi",
+        "Wilayah",
+        "Alamat",
+        "Status",
+        "Catatan",
+    ];
+    for (col, heading) in headings.iter().enumerate() {
+        sheet.write_string_with_format(0, col as u16, *heading, &bold)?;
+    }
+
+    for (idx, p) in kaders.iter().enumerate() {
+        let row = (idx + 1) as u32;
+        sheet.write_number(row, 0, (idx + 1) as f64)?;
+        sheet.write_string(row, 1, text_or_dash(&p.name))?;
+        sheet.write_string_with_format(row, 2, display_phone(&p.phone), &text)?;
+        sheet.write_string_with_format(row, 3, text_value(p.nik.as_deref()), &text)?;
+        sheet.write_string(row, 4, text_value(p.organization.as_deref()))?;
+        sheet.write_string(row, 5, p.area().unwrap_or_else(|| "-".into()))?;
+        sheet.write_string(row, 6, text_value(p.address.as_deref()))?;
+        sheet.write_string(row, 7, if p.is_active { "Aktif" } else { "Tidak Aktif" })?;
+        sheet.write_string(row, 8, text_value(p.notes.as_deref()))?;
+    }
+
+    sheet.set_column_width(1, 26)?;
+    sheet.set_column_width(2, 18)?;
+    sheet.set_column_width(3, 20)?;
+    sheet.set_column_width(4, 24)?;
+    sheet.set_column_width(6, 32)?;
+    sheet.set_freeze_panes(1, 0)?;
+
+    Ok(workbook.save_to_buffer()?)
+}
+
 /// Kept for callers that want the export timestamp format in one place.
 pub fn format_timestamp(value: Option<DateTime<Utc>>) -> String {
     value
@@ -189,6 +237,33 @@ mod tests {
     #[test]
     fn produces_a_zip_workbook() {
         let bytes = export_workbook("Kader Uji", &[]).expect("export");
+        assert!(bytes.len() > 100);
+        assert_eq!(&bytes[0..2], b"PK");
+    }
+
+    #[test]
+    fn kader_export_produces_zip_workbook() {
+        let kader = Profile {
+            id: Uuid::new_v4(),
+            name: "Kader Satu".into(),
+            phone: "+6281200000004".into(),
+            role: crate::models::Role::Kader,
+            is_active: true,
+            nik: Some("3372010000000001".into()),
+            address: Some("Nusukan".into()),
+            organization: Some("Puskesmas Nusukan".into()),
+            notes: None,
+            family_card_number: None,
+            supervisor_id: None,
+            pending_supervisor_id: None,
+            kelurahan_user_id: None,
+            rw_code: Some("001".into()),
+            rt_code: Some("002".into()),
+            avatar_path: None,
+            created_at: None,
+            updated_at: None,
+        };
+        let bytes = export_kaders_workbook(&[kader]).expect("kader export");
         assert!(bytes.len() > 100);
         assert_eq!(&bytes[0..2], b"PK");
     }

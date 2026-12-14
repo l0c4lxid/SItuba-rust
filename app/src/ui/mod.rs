@@ -6,7 +6,10 @@ mod info;
 mod login;
 mod management;
 mod materials;
+mod news;
+mod partnerships;
 mod profile;
+mod register;
 mod screenings;
 mod setup;
 mod shell;
@@ -28,9 +31,33 @@ pub fn Root() -> Element {
         async move { boot_session(&ctx).await }
     });
 
+    let mut show_register = use_signal(|| false);
+    let mut auth_notice = use_signal(|| None::<String>);
+
     if ctx.session.cloned().is_none() {
+        if show_register() {
+            return rsx! {
+                register::Register {
+                    on_back: move |_| show_register.set(false),
+                    on_registered: move |msg| {
+                        auth_notice.set(Some(msg));
+                        show_register.set(false);
+                    },
+                }
+            };
+        }
         return rsx! {
-            login::Login { on_success: move |_| boot.restart() }
+            login::Login {
+                auth_notice: auth_notice(),
+                on_register: move |_| {
+                    auth_notice.set(None);
+                    show_register.set(true);
+                },
+                on_success: move |_| {
+                    auth_notice.set(None);
+                    boot.restart();
+                },
+            }
         };
     }
 

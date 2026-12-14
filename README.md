@@ -1,63 +1,91 @@
-# SITUBA Rust app
+# SITUBA Rust App
 
-Native Windows (and later Android) Kader app, built with Dioxus 0.7 and Supabase.
+Aplikasi native desktop Windows (dan target lanjutan Android) untuk **SITUBA** (Sistem Informasi Tuberkulosis), dibangun dengan **Rust + Dioxus 0.7** dan backend **Supabase** (Auth, Postgres RLS, Storage).
 
-The Laravel app at the repository root is reference only. This folder is the rewrite.
+> **Referensi Lama:** Aplikasi Laravel di `../SItuba` hanya digunakan sebagai referensi fungsional dan desain. Seluruh kode aktif aplikasi native berada di direktori kerja ini (`d:\Coding\SItuba-rust`).
+> **Untuk AI / Kontributor:** Baca [AGENTS.md](AGENTS.md) terlebih dahulu. Setiap perubahan kode/skema **wajib** disertai pembaruan file `.md` yang relevan.
 
-## Layout
+---
 
-| Path | Purpose |
+## Fitur Utama (Paritas 4 Peran)
+
+Aplikasi ini mengimplementasikan tampilan **"Glassmorphism Hijau Puskesmas"** secara mandiri (*self-contained*, tanpa CDN eksternal) serta mendukung alur kerja lengkap untuk 4 peran: **Pemda**, **Puskesmas**, **Kelurahan**, dan **Kader**.
+
+| Modul | Peran Terkait | Ringkasan Kemampuan |
+| --- | --- | --- |
+| **Autentikasi & Registrasi** | Semua | Login No. HP + Password (`08xx` → `+628xx`), pendaftaran mandiri (`Register`) dengan opsi Puskesmas/Kelurahan aktif dari RPC `registration_options()`, status awal nonaktif menunggu verifikasi |
+| **Dashboard Analitik** | Semua | 4 KPI cards, tren bulanan & tren suspek (SVG), banner pengingat kemitraan (Kelurahan), **Top Kader Skrining** & **Persebaran per RW/RT** interaktif (Kelurahan), serta **Persebaran per Kelurahan** (Pemda) |
+| **Skrining TBC** | Kader, Kelurahan, Puskesmas, Pemda | Daftar skrining dengan pencarian & paginasi, form WNI/WNA + 10 faktor risiko + 5 gejala, upload foto ke `screening-photos`, koordinat GPS + tautan Google Maps, detail/edit/hapus, ekspor `.xlsx` |
+| **Kemitraan Wilayah** | Kelurahan, Puskesmas, Pemda | Kelurahan ajukan/batalkan/lepaskan Puskesmas mitra (`KelurahanPuskesmasMitra`); Puskesmas setujui/lepaskan kelurahan binaan + detail RW/RT & skrining terurut (`KelurahanBinaanDetail`); Pemda kelola seluruh penugasan (`PartnershipList`, `PartnershipEdit`) |
+| **Verifikasi Pengguna** | Pemda | Daftar pengguna lintas peran, filter & pencarian, tombol aktivasi/nonaktifkan massal per peran, serta halaman edit penuh `UserDetail` (`nik`, `organization`, `supervisor_id`, `kelurahan_user_id`, `rt_code`, `rw_code`, `address`, `notes`, `is_active`) |
+| **Data Kader** | Kelurahan, Puskesmas | Daftar kader binaan, toggle aktif/nonaktif dengan sinkronisasi `supervisor_id`, halaman detail `KaderDetail` (statistik & riwayat skrining kader), dan ekspor Excel `.xlsx` kader |
+| **Berita & Testimoni** | Semua | Daftar berita (`NewsList`), detail pembaca (`NewsDetail`), buat/edit beserta unggah gambar sampul ke `news-images` (`NewsForm`), serta publikasi / tarik draft (Pemda untuk semua, Puskesmas untuk beritanya sendiri) |
+| **Materi Edukasi** | Semua (upload oleh Pemda) | Unduh dokumen panduan (`PDF`) dan penampil halaman flipbook (`materials` bucket) |
+| **Profil & Keamanan Akun** | Semua | Edit nama, instansi/organisasi, NIK, alamat, catatan, unggah avatar (`avatars` bucket), dan formulir **Ganti Password** |
+
+---
+
+## Struktur Direktori & Dokumentasi
+
+| Path | Tujuan |
 | --- | --- |
-| `core/` | Supabase Auth/PostgREST client, models, screening rules, XLSX export |
-| `app/` | Dioxus desktop UI: login, dashboard, screenings, materials, info, profile |
-| `MAP.md` | Port map and scope |
-| `DECISIONS.md` | Short ADRs |
-| `GLOSSARY.md` | Domain terms |
+| `core/` (`situba-core`) | Klien Supabase Auth/PostgREST/RPC/Storage, model data, aturan skrining TB, dan generator `.xlsx` |
+| `app/` (`situba`) | Aplikasi UI Dioxus 0.7 desktop/mobile (semua layar di `app/src/ui/`) |
+| `supabase/` | Migrasi SQL (`0001`–`0004`), seed data demo, dan panduan backend di [`supabase/README.md`](supabase/README.md) |
+| [`AGENTS.md`](AGENTS.md) | Panduan cepat AI chat baru + tabel wajib update dokumentasi `.md` |
+| [`MAP.md`](MAP.md) | Peta port, status setiap Wave, inventaris modul aktif, dan cakupan |
+| [`DECISIONS.md`](DECISIONS.md) | Catatan Keputusan Arsitektur (`ADR-001` s.d. `ADR-016`) |
+| [`GLOSSARY.md`](GLOSSARY.md) | Padanan istilah domain Laravel ↔ Rust |
+| [`RULES.md`](RULES.md) | Aturan ketat pengembangan, git hygiene, RLS safety, dan verifikasi |
+| [`.gitignore`](.gitignore) | Pengecualian `target/`, artefak Android, rahasia/konfigurasi lokal, cache, dan ekspor sementara |
 
-`text-rs/` is an unrelated earlier experiment and is excluded from the workspace.
+> `text-rs/` adalah eksperimen port lama yang berdiri sendiri dan tidak termasuk dalam workspace `Cargo.toml`.
 
-## Build and run (Windows)
+---
 
-Requires a Rust toolchain with the MSVC target.
+## Build, Test, dan Jalankan (Windows)
 
-```bat
-cd rust
+Membutuhkan Rust toolchain dengan target MSVC. Jalankan dari root `d:\Coding\SItuba-rust`:
+
+```powershell
+# Jalankan unit test situba-core
+cargo test -p situba-core
+
+# Cek kompilasi seluruh workspace
+cargo check --workspace
+
+# Build aplikasi desktop Windows
 cargo build -p situba
+
+# Jalankan aplikasi desktop
 cargo run -p situba
 ```
 
-Tests for the backend-neutral logic:
+---
 
-```bat
-cargo test -p situba-core
-```
+## Konfigurasi Supabase
 
-## Configuration
+Aplikasi membaca pengaturan Supabase secara berurutan:
 
-The app resolves Supabase settings in this order:
-
-1. `SITUBA_SUPABASE_URL` and `SITUBA_SUPABASE_ANON_KEY` environment variables.
-2. `config.json` in the OS config directory:
-   `%APPDATA%\SITUBA\SITUBA\config.json`
+1. Environment variables: `SITUBA_SUPABASE_URL` dan `SITUBA_SUPABASE_ANON_KEY`.
+2. File `config.json` di direktori konfigurasi OS (`%APPDATA%\SITUBA\SITUBA\config.json`):
    ```json
    {
      "url": "https://ulscxfhztlbxgpbsaxdr.supabase.co",
      "anon_key": "sb_publishable_..."
    }
    ```
-3. Compiled defaults in `app/src/config.rs`.
+3. Nilai default bawaan di [`app/src/config.rs`](app/src/config.rs).
 
-Only the **anon / publishable** key belongs in the client. Never ship the service role key.
+> **Keamanan:** Hanya kunci **anon / publishable** yang boleh berada di aplikasi klien. Jangan pernah memasukkan atau meng-commit `service_role` key ke git.
 
-If no key is configured the app opens a setup screen instead of the login form.
+---
 
-## Backend
+## Akun Demo
 
-Schema, RLS and demo data live in `supabase/`. See `supabase/README.md`.
+Seluruh akun demo menggunakan password `password123` (aplikasi menormalisasi `08xx` menjadi `+628xx` saat login):
 
-Demo accounts (password `password123`):
-
-| Role | Phone |
+| Peran | Nomor HP |
 | --- | --- |
 | Pemda | `081200000001` |
 | Puskesmas | `081200000002` |
@@ -65,9 +93,10 @@ Demo accounts (password `password123`):
 | Kader 1 | `081200000004` |
 | Kader 2 | `081200000005` |
 
-The app normalizes `08xx` to `+628xx` before calling Supabase Auth.
+---
 
-## Export
+## Aturan Kontribusi & Dokumentasi
 
-The screening list exports `.xlsx` client-side with `rust_xlsxwriter`, using the same
-column order and Indonesian labels as the old `ScreeningController::exportExcel`.
+1. **Selalu perbarui file `.md`** setiap kali melakukan perubahan fitur, skema database, rute UI, atau konvensi proyek (lihat matriks wajib update di [`AGENTS.md`](AGENTS.md)).
+2. **Jangan commit artefak build atau file sensitif** — pastikan `target/`, `config.json`, `session.json`, `.env`, `.cache/`, dan file `.xlsx` selalu terabaikan oleh [`.gitignore`](.gitignore).
+3. **Verifikasi sebelum selesai** dengan menjalankan `cargo test -p situba-core`, `cargo check --workspace`, dan `cargo build -p situba`.

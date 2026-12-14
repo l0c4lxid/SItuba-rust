@@ -1216,6 +1216,106 @@ textarea { min-height: 88px; resize: vertical; }
   .stat-grid-4, .stat-mini-grid-4 { grid-template-columns: 1fr; }
 }
 
+/* --------------------------------------------------- Extra Feature Styles */
+.role-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid #e5e7eb;
+  background: #f9fafb;
+  text-align: left;
+  transition: all 0.2s ease;
+}
+.role-card:hover { background: #ffffff; border-color: #a7f3d0; }
+.role-card.active {
+  background: #ecfdf5;
+  border-color: var(--glass-primary);
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.14);
+}
+.role-card-icon {
+  width: 34px; height: 34px; border-radius: 10px;
+  background: #ffffff; color: #6b7280;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid #e5e7eb;
+}
+.role-card.active .role-card-icon {
+  background: var(--glass-primary);
+  color: #ffffff;
+  border-color: var(--glass-primary);
+}
+.role-card-title { font-size: 13px; font-weight: 700; color: #111827; }
+.role-card-desc { font-size: 11px; color: var(--muted); line-height: 1.3; }
+
+.news-card {
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  align-items: flex-start;
+  transition: box-shadow 0.2s ease, background-color 0.2s ease;
+}
+.news-card:hover { background: rgba(255, 255, 255, 0.78); box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05); }
+.news-thumb {
+  width: 110px; height: 84px; border-radius: 10px; object-fit: cover; flex-shrink: 0;
+  border: 1px solid rgba(229, 231, 235, 0.9); background: #f3f4f6;
+}
+.news-hero-img {
+  width: 100%; max-height: 360px; object-fit: cover; border-radius: 14px;
+  border: 1px solid rgba(229, 231, 235, 0.9); margin-bottom: 18px;
+}
+
+.rw-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.rw-chip {
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(229, 231, 235, 0.85);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hbar-list { display: flex; flex-direction: column; gap: 10px; }
+.hbar-row { display: grid; grid-template-columns: 110px 1fr 64px; align-items: center; gap: 10px; font-size: 12.5px; }
+.hbar-label { font-weight: 600; color: #374151; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hbar-track {
+  height: 16px; background: rgba(229, 231, 235, 0.55); border-radius: 999px; overflow: hidden; display: flex;
+}
+.hbar-fill-sus { background: #EF4444; height: 100%; }
+.hbar-fill-ok { background: #10B981; height: 100%; }
+.hbar-val { text-align: right; font-weight: 700; color: #374151; font-size: 12px; }
+
+.sort-th-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: transparent; border: 0; padding: 0;
+  font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit;
+}
+.sort-th-btn:hover { color: var(--glass-primary-dark); }
+
+@media (max-width: 640px) {
+  .role-card-grid { grid-template-columns: 1fr; }
+  .news-card { flex-direction: column; }
+  .news-thumb { width: 100%; height: 160px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

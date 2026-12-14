@@ -169,3 +169,68 @@ the app's documents directory (sharing UI comes with the Android wave).
 
 Consequences: no server round-trip. The export column order is a compatibility contract;
 change it only with a new ADR.
+
+## ADR-013: Full 4-role feature parity (Pemda, Puskesmas, Kelurahan, Kader)
+
+Status: accepted (2026-12-14) — supersedes ADR-007
+
+Context: After v1 Kader parity was proven, operational parity across the full SITUBA workflow
+required supporting Pemda, Puskesmas, and Kelurahan roles directly in the native app without
+falling back to the legacy Laravel admin panel.
+
+Decision: Implement full 4-role support in `0002_roles_and_rls.sql` and
+`0004_full_feature_parity.sql` alongside role-specific dashboards, Kemitraan Wilayah
+(`partnerships.rs`), Verifikasi Pengguna CRUD + bulk activation (`management.rs`), and Kader
+detail + `.xlsx` export (`export_kaders_workbook`).
+
+Consequences: All four SITUBA roles operate end-to-end from the Rust client with authorization
+enforced by Supabase RLS and trigger guards.
+
+## ADR-014: Self-registration with inactive default, synthetic email auth, and in-app password change
+
+Status: accepted (2026-12-14) — updates ADR-003
+
+Context: New users (`Kader`, `Puskesmas`, `Kelurahan`) need to self-register using their phone
+number and select their active supervising Puskesmas/Kelurahan without administrator manual
+provisioning for every signup, and signed-in users need self-service password updates.
+
+Decision: Expose a `Register` screen backed by `public.registration_options()` RPC and Supabase
+Auth `POST /auth/v1/signup` using the synthetic email format `{phone_digits}@situba.invalid`
+(`mailer_autoconfirm: true`). A Postgres trigger (`handle_new_user_registration`) inserts the
+`public.profiles` row with `is_active = false`, and `sign_up()` immediately revokes any
+transient session until Pemda/Puskesmas/Kelurahan activates the account. Signed-in users change
+their password via `PUT /auth/v1/user`. WhatsApp OTP (`wa_*`) remains excluded.
+
+Consequences: Self-registration works securely without exposing privileged service role keys or
+SMS/WhatsApp providers, while keeping unverified users blocked from logging in.
+
+## ADR-015: In-app Berita & Testimoni module with Supabase Storage moderation
+
+Status: accepted (2026-12-14) — partially supersedes ADR-008
+
+Context: While the public marketing website and SEO pages remain out of scope, signed-in SITUBA
+users need the in-app Berita & Testimoni sharing and moderation workflow from Laravel (`news_posts`).
+
+Decision: Add `public.news_posts`, `guard_news_post_write()`, and the `news-images` Storage
+bucket in `0004_full_feature_parity.sql`, plus `app/src/ui/news.rs` (`NewsList`, `NewsForm`,
+`NewsDetail`). Any signed-in user may submit a draft (`pending`); Pemda moderates all posts and
+Puskesmas moderates its own posts via `publish_news` / `unpublish_news`. Public landing pages,
+`sitemap.xml`, `robots.txt`, and unauthenticated web views remain excluded.
+
+Consequences: Field stories, health announcements, and testimonials work inside the native app
+without introducing a public web server.
+
+## ADR-016: Self-contained Glassmorphism Hijau Puskesmas UI embedded in Rust
+
+Status: accepted (2026-12-14)
+
+Context: Desktop and mobile native webviews should not rely on external CDN CSS/JS frameworks or
+Laravel Blade relative URLs (`/storage/...`, `/img/...`), which caused broken links and offline
+styling glitches.
+
+Decision: Embed the full "Glassmorphism Hijau Puskesmas" design system CSS (`css.rs`), inline
+SVG icon library (`icons.rs`), and binary logo (`include_bytes!("../../assets/situba-logo.webp")`)
+inside the `situba` crate, and resolve Storage/external URLs strictly via `SupabaseClient`.
+
+Consequences: Zero CDN runtime dependencies, predictable styling offline/online, and no raw
+relative `<a href="/...">` paths.

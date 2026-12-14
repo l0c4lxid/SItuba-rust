@@ -4,7 +4,10 @@
 //! project, the access token identifies the user.
 
 use crate::error::{Error, Result};
-use crate::models::{Material, MaterialInput, Profile, Screening, ScreeningInput, Session};
+use crate::models::{
+    Material, MaterialInput, NewsInput, NewsPost, Profile, RegisterInput, RegistrationOption, Role,
+    Screening, ScreeningInput, Session,
+};
 use chrono::Utc;
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
@@ -15,6 +18,7 @@ use uuid::Uuid;
 pub const BUCKET_MATERIALS: &str = "materials";
 pub const BUCKET_SCREENING_PHOTOS: &str = "screening-photos";
 pub const BUCKET_AVATARS: &str = "avatars";
+pub const BUCKET_NEWS_IMAGES: &str = "news-images";
 
 #[derive(Clone)]
 pub struct SupabaseClient {
@@ -141,6 +145,67 @@ impl SupabaseClient {
         parse_empty(resp).await
     }
 
+    pub async fn registration_options(&self) -> Result<Vec<RegistrationOption>> {
+        let resp = self
+            .common(self.http.post(self.rest_url("rpc/registration_options")))
+            .json(&json!({}))
+            .send()
+            .await?;
+        parse_json(resp).await
+    }
+
+    pub async fn sign_up(&self, input: &RegisterInput) -> Result<()> {
+        let normalized_phone = crate::auth::normalize_phone(&input.phone);
+        let email = crate::auth::auth_email(&normalized_phone);
+        let mut meta = serde_json::Map::new();
+        meta.insert("self_register".into(), json!("true"));
+        meta.insert("role".into(), json!(input.role.as_str()));
+        meta.insert("name".into(), json!(input.name.trim()));
+        meta.insert("phone".into(), json!(normalized_phone));
+        if let Some(org) = input.organization.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            meta.insert("organization".into(), json!(org));
+        }
+        if let Some(addr) = input.address.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            meta.insert("address".into(), json!(addr));
+        }
+        if let Some(sup) = input.supervisor_id {
+            meta.insert("supervisor_id".into(), json!(sup));
+        }
+        if let Some(kel) = input.kelurahan_user_id {
+            meta.insert("kelurahan_user_id".into(), json!(kel));
+        }
+        if let Some(rw) = input.rw_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            meta.insert("rw_code".into(), json!(rw));
+        }
+        if let Some(rt) = input.rt_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            meta.insert("rt_code".into(), json!(rt));
+        }
+
+        let resp = self
+            .common(self.http.post(self.auth_url("/signup")))
+            .json(&json!({
+                "email": email,
+                "password": input.password,
+                "data": Value::Object(meta),
+            }))
+            .send()
+            .await?;
+        let body: Value = parse_json(resp).await?;
+        if let Some(tok) = body.get("access_token").and_then(Value::as_str) {
+            let _ = self.sign_out(tok).await;
+        }
+        Ok(())
+    }
+
+    pub async fn update_password(&self, token: &str, new_password: &str) -> Result<()> {
+        let resp = self
+            .authed(token, self.http.put(self.auth_url("/user")))
+            .json(&json!({ "password": new_password }))
+            .send()
+            .await?;
+        parse_empty(resp).await
+    }
+
     // ------------------------------------------------------------- Profiles
 
     pub async fn profile(&self, token: &str, id: Uuid) -> Result<Option<Profile>> {
@@ -215,6 +280,107 @@ impl SupabaseClient {
     ) -> Result<Profile> {
         self.update_profile(token, id, &json!({ "is_active": is_active }))
             .await
+    }
+
+    pub async fn puskesmas_list(&self, token: &str) -> Result<Vec<Profile>> {
+        let rows: Vec<Profile> = parse_json(
+            self.authed(token, self.http.get(self.rest_url("profiles")))
+                .query(&[
+                    ("select", "*".to_string()),
+                    ("role", "eq.puskesmas".to_string()),
+                    ("is_active", "eq.true".to_string()),
+                    ("order", "name.asc".to_string()),
+                ])
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn bulk_set_profiles_active(
+        &self,
+        token: &str,
+        role_filter: Option<Role>,
+        is_active: bool,
+    ) -> Result<Vec<Profile>> {
+        let mut req = self
+            .authed(token, self.http.patch(self.rest_url("profiles")))
+            .query(&[("role", "neq.pemda".to_string()), ("select", "*".to_string())])
+            .header("Prefer", "return=representation");
+        if let Some(role) = role_filter {
+            if role != Role::Pemda {
+                req = req.query(&[("role", format!("eq.{}", role.as_str()))]);
+            }
+        }
+        let rows: Vec<Profile> = parse_json(
+            req.json(&json!({ "is_active": is_active }))
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn request_puskesmas_partnership(
+        &self,
+        token: &str,
+        kelurahan_id: Uuid,
+        puskesmas_id: Uuid,
+    ) -> Result<Profile> {
+        self.update_profile(
+            token,
+            kelurahan_id,
+            &json!({ "pending_supervisor_id": puskesmas_id }),
+        )
+        .await
+    }
+
+    pub async fn approve_partnership(
+        &self,
+        token: &str,
+        kelurahan_id: Uuid,
+        puskesmas_id: Uuid,
+    ) -> Result<Profile> {
+        self.update_profile(
+            token,
+            kelurahan_id,
+            &json!({
+                "supervisor_id": puskesmas_id,
+                "pending_supervisor_id": null,
+            }),
+        )
+        .await
+    }
+
+    pub async fn detach_partnership(
+        &self,
+        token: &str,
+        kelurahan_id: Uuid,
+    ) -> Result<Profile> {
+        self.update_profile(
+            token,
+            kelurahan_id,
+            &json!({
+                "supervisor_id": null,
+                "pending_supervisor_id": null,
+            }),
+        )
+        .await
+    }
+
+    pub async fn set_kader_active(
+        &self,
+        token: &str,
+        kader_id: Uuid,
+        is_active: bool,
+        sync_supervisor_id: Option<Uuid>,
+    ) -> Result<Profile> {
+        let patch = match (is_active, sync_supervisor_id) {
+            (true, Some(sup)) => json!({ "is_active": true, "supervisor_id": sup }),
+            _ => json!({ "is_active": is_active }),
+        };
+        self.update_profile(token, kader_id, &patch).await
     }
 
     // ----------------------------------------------------------- Screenings
@@ -355,6 +521,114 @@ impl SupabaseClient {
     pub async fn delete_material(&self, token: &str, id: Uuid) -> Result<()> {
         let resp = self
             .authed(token, self.http.delete(self.rest_url("materials")))
+            .query(&[("id", format!("eq.{id}"))])
+            .send()
+            .await?;
+        parse_empty(resp).await
+    }
+
+    // --------------------------------------------------------- News Posts
+
+    pub async fn news_posts(&self, token: &str) -> Result<Vec<NewsPost>> {
+        let rows: Vec<NewsPost> = parse_json(
+            self.authed(token, self.http.get(self.rest_url("news_posts")))
+                .query(&[
+                    ("select", "*".to_string()),
+                    ("order", "created_at.desc".to_string()),
+                ])
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn news_post(&self, token: &str, id: Uuid) -> Result<Option<NewsPost>> {
+        let rows: Vec<NewsPost> = parse_json(
+            self.authed(token, self.http.get(self.rest_url("news_posts")))
+                .query(&[("select", "*".to_string()), ("id", format!("eq.{id}"))])
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(rows.into_iter().next())
+    }
+
+    pub async fn create_news(
+        &self,
+        token: &str,
+        user_id: Uuid,
+        input: &NewsInput,
+    ) -> Result<NewsPost> {
+        let body = json!({
+            "user_id": user_id,
+            "title": input.title,
+            "content": input.content,
+            "image_path": input.image_path,
+            "status": "pending",
+        });
+        let rows: Vec<NewsPost> = parse_json(
+            self.authed(token, self.http.post(self.rest_url("news_posts")))
+                .header("Prefer", "return=representation")
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        rows.into_iter()
+            .next()
+            .ok_or_else(|| Error::Api("Server tidak mengembalikan data berita.".into()))
+    }
+
+    pub async fn update_news(&self, token: &str, id: Uuid, patch: &Value) -> Result<NewsPost> {
+        let rows: Vec<NewsPost> = parse_json(
+            self.authed(token, self.http.patch(self.rest_url("news_posts")))
+                .query(&[("id", format!("eq.{id}")), ("select", "*".to_string())])
+                .header("Prefer", "return=representation")
+                .json(patch)
+                .send()
+                .await?,
+        )
+        .await?;
+        rows.into_iter()
+            .next()
+            .ok_or_else(|| Error::Api("Berita tidak ditemukan setelah disimpan.".into()))
+    }
+
+    pub async fn publish_news(
+        &self,
+        token: &str,
+        id: Uuid,
+        publisher_id: Uuid,
+    ) -> Result<NewsPost> {
+        self.update_news(
+            token,
+            id,
+            &json!({
+                "status": "published",
+                "published_at": Utc::now().to_rfc3339(),
+                "published_by": publisher_id,
+            }),
+        )
+        .await
+    }
+
+    pub async fn unpublish_news(&self, token: &str, id: Uuid) -> Result<NewsPost> {
+        self.update_news(
+            token,
+            id,
+            &json!({
+                "status": "pending",
+                "published_at": null,
+                "published_by": null,
+            }),
+        )
+        .await
+    }
+
+    pub async fn delete_news(&self, token: &str, id: Uuid) -> Result<()> {
+        let resp = self
+            .authed(token, self.http.delete(self.rest_url("news_posts")))
             .query(&[("id", format!("eq.{id}"))])
             .send()
             .await?;

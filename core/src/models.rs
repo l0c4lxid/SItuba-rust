@@ -63,6 +63,8 @@ pub struct Profile {
     #[serde(default)]
     pub supervisor_id: Option<Uuid>,
     #[serde(default)]
+    pub pending_supervisor_id: Option<Uuid>,
+    #[serde(default)]
     pub kelurahan_user_id: Option<Uuid>,
     #[serde(default)]
     pub rw_code: Option<String>,
@@ -285,6 +287,66 @@ fn default_kind() -> String {
     "download".to_string()
 }
 
+fn default_news_status() -> String {
+    "pending".to_string()
+}
+
+/// Active Puskesmas/Kelurahan option returned by `registration_options()` RPC.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegistrationOption {
+    pub id: Uuid,
+    pub name: String,
+    #[serde(default)]
+    pub organization: Option<String>,
+    pub role: Role,
+    #[serde(default)]
+    pub supervisor_id: Option<Uuid>,
+}
+
+/// Input payload for self-registration (`POST /auth/v1/signup`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegisterInput {
+    pub role: Role,
+    pub name: String,
+    pub phone: String,
+    pub password: String,
+    pub organization: Option<String>,
+    pub address: Option<String>,
+    pub supervisor_id: Option<Uuid>,
+    pub kelurahan_user_id: Option<Uuid>,
+    pub rw_code: Option<String>,
+    pub rt_code: Option<String>,
+}
+
+/// Row in `public.news_posts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewsPost {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub title: String,
+    pub content: String,
+    #[serde(default)]
+    pub image_path: Option<String>,
+    #[serde(default = "default_news_status")]
+    pub status: String,
+    #[serde(default)]
+    pub published_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub published_by: Option<Uuid>,
+    #[serde(default)]
+    pub created_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+/// Payload for creating a row in `public.news_posts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewsInput {
+    pub title: String,
+    pub content: String,
+    pub image_path: Option<String>,
+}
+
 /// Port of `UserDetail::getAreaAttribute` / `Str::title` for display labels.
 pub fn title_case(input: &str) -> String {
     input
@@ -303,4 +365,35 @@ pub fn title_case(input: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn news_post_and_registration_option_deserialize_defaults() {
+        let post: NewsPost = serde_json::from_str(
+            r#"{
+                "id": "11111111-1111-4111-8111-111111111111",
+                "user_id": "22222222-2222-4222-8222-222222222222",
+                "title": "Berita Uji",
+                "content": "Konten berita"
+            }"#,
+        )
+        .expect("news post");
+        assert_eq!(post.status, "pending");
+        assert_eq!(post.image_path, None);
+
+        let opt: RegistrationOption = serde_json::from_str(
+            r#"{
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Kelurahan Nusukan",
+                "role": "kelurahan"
+            }"#,
+        )
+        .expect("reg option");
+        assert_eq!(opt.role, Role::Kelurahan);
+        assert_eq!(opt.supervisor_id, None);
+    }
 }

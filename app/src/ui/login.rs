@@ -5,7 +5,11 @@ use crate::state::{self, AppContext};
 use crate::ui::icons::{situba_logo_src, Icon, UiIcon};
 
 #[component]
-pub fn Login(on_success: EventHandler<()>) -> Element {
+pub fn Login(
+    on_success: EventHandler<()>,
+    on_register: EventHandler<()>,
+    auth_notice: Option<String>,
+) -> Element {
     let ctx = use_context::<AppContext>();
     let mut phone = use_signal(String::new);
     let mut password = use_signal(String::new);
@@ -121,6 +125,13 @@ pub fn Login(on_success: EventHandler<()>) -> Element {
                     h2 { class: "login-welcome", "Selamat Datang" }
                     p { class: "login-sub", "Masuk ke akun Anda untuk melanjutkan." }
 
+                    if let Some(note) = auth_notice {
+                        div { class: "alert alert-ok",
+                            UiIcon { icon: Icon::CheckDouble, size: 18 }
+                            span { "{note}" }
+                        }
+                    }
+
                     if let Some(message) = error() {
                         div { class: "alert alert-error",
                             UiIcon { icon: Icon::Alert, size: 18 }
@@ -184,9 +195,15 @@ pub fn Login(on_success: EventHandler<()>) -> Element {
                     }
 
                     p { class: "login-foot",
-                        "Gunakan akun yang dibuat oleh administrator."
+                        "Belum punya akun? "
+                        button {
+                            class: "btn-link",
+                            r#type: "button",
+                            onclick: move |_| on_register.call(()),
+                            "Daftar Sekarang"
+                        }
                         br {}
-                        "Hubungi puskesmas pembina bila akun belum aktif."
+                        "Akun baru memerlukan verifikasi admin sebelum dapat masuk."
                     }
                 }
             }
