@@ -192,6 +192,14 @@ if ($HasSigning) {
 }
 Set-Content -Path $DxGradle -Value $gradleText -Encoding UTF8
 
+$XmlPathsFile = Join-Path $DxAppRes "xml\update_file_paths.xml"
+if (-not (Test-Path $XmlPathsFile)) {
+    throw "File resource FileProvider tidak ditemukan: $XmlPathsFile"
+}
+if (-not (Test-Path $DxManifest) -or -not ((Get-Content -Path $DxManifest -Raw) -match 'id\.go\.situba\.app\.fileprovider')) {
+    throw "AndroidManifest.xml tidak berisi provider id.go.situba.app.fileprovider"
+}
+
 $GradleTask = if ($HasSigning) { "assembleRelease" } else { "assembleDebug" }
 Write-Host "[5/5] Mem-package APK dengan Gradle ($GradleTask)..."
 Push-Location $DxAndroidDir

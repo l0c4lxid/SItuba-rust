@@ -164,6 +164,15 @@ with open(gradle_path, "w", encoding="utf-8") as f:
     f.write(gradle)
 PY
 
+if [[ ! -f "$DX_APP_RES/xml/update_file_paths.xml" ]]; then
+  echo "ERROR: File resource FileProvider tidak ditemukan: $DX_APP_RES/xml/update_file_paths.xml" >&2
+  exit 1
+fi
+if [[ ! -f "$DX_MANIFEST" ]] || ! grep -q "id.go.situba.app.fileprovider" "$DX_MANIFEST"; then
+  echo "ERROR: AndroidManifest.xml tidak berisi provider id.go.situba.app.fileprovider" >&2
+  exit 1
+fi
+
 if [[ "$HAS_SIGNING" -eq 1 ]]; then
   GRADLE_TASK="assembleRelease"
   BUILT_APK="$DX_APP_DIR/build/outputs/apk/release/app-release.apk"

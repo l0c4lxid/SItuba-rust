@@ -1,4 +1,4 @@
-use jni::objects::{JObject, JString, JValue};
+use jni::objects::{JClass, JObject, JString, JValue};
 use jni::JavaVM;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -58,10 +58,32 @@ where
 }
 
 fn jni_err(env: &mut jni::JNIEnv<'_>, ctx: &str, err: jni::errors::Error) -> String {
+    let mut detail: Option<String> = None;
     if env.exception_check().unwrap_or(false) {
+        let throwable = env.exception_occurred().ok();
         let _ = env.exception_clear();
+        if let Some(t) = throwable {
+            if !t.is_null() {
+                if let Ok(msg_val) =
+                    env.call_method(&t, "toString", "()Ljava/lang/String;", &[])
+                {
+                    if let Ok(msg_obj) = msg_val.l() {
+                        if !msg_obj.is_null() {
+                            let jstr = JString::from(msg_obj);
+                            detail = env.get_string(&jstr).ok().map(String::from);
+                        }
+                    }
+                }
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                }
+            }
+        }
     }
-    format!("{ctx}: {err}")
+    match detail {
+        Some(d) if !d.trim().is_empty() => format!("{ctx}: {err} ({d})"),
+        _ => format!("{ctx}: {err}"),
+    }
 }
 
 /// Reads a persisted string from private Android `SharedPreferences`.
@@ -863,9 +885,45 @@ pub fn install_apk_file(apk_path: &std::path::Path) -> Result<AndroidInstallOutc
             .new_string(FILEPROVIDER_AUTHORITY)
             .map_err(|e| jni_err(env, "new_string authority", e))?;
         let jauth_obj: JObject<'_> = jauth.into();
+
+        // Load FileProvider through the app ClassLoader so background Tokio threads
+        // (whose JNI FindClass uses the system bootstrap loader) can resolve AndroidX classes.
+        let loader = env
+            .call_method(
+                ctx_obj,
+                "getClassLoader",
+                "()Ljava/lang/ClassLoader;",
+                &[],
+            )
+            .map_err(|e| jni_err(env, "Context.getClassLoader", e))?
+            .l()
+            .map_err(|e| jni_err(env, "ClassLoader object", e))?;
+        if loader.is_null() {
+            return Err("ClassLoader aplikasi bernilai null.".to_string());
+        }
+
+        let jfp_name = env
+            .new_string("androidx.core.content.FileProvider")
+            .map_err(|e| jni_err(env, "new_string FileProvider class", e))?;
+        let jfp_name_obj: JObject<'_> = jfp_name.into();
+        let fp_cls_obj = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[JValue::Object(&jfp_name_obj)],
+            )
+            .map_err(|e| jni_err(env, "ClassLoader.loadClass FileProvider", e))?
+            .l()
+            .map_err(|e| jni_err(env, "FileProvider Class object", e))?;
+        if fp_cls_obj.is_null() {
+            return Err("Class FileProvider tidak ditemukan.".to_string());
+        }
+        let fp_class = JClass::from(fp_cls_obj);
+
         let content_uri = env
             .call_static_method(
-                "androidx/core/content/FileProvider",
+                fp_class,
                 "getUriForFile",
                 "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
                 &[
@@ -906,6 +964,26 @@ pub fn install_apk_file(apk_path: &std::path::Path) -> Result<AndroidInstallOutc
                 &[JValue::Object(&content_uri), JValue::Object(&jmime_obj)],
             )
             .map_err(|e| jni_err(env, "Intent.setDataAndType", e))?;
+
+        let null_label = JObject::null();
+        if let Ok(clip) = env
+            .call_static_method(
+                "android/content/ClipData",
+                "newRawUri",
+                "(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;",
+                &[JValue::Object(&null_label), JValue::Object(&content_uri)],
+            )
+            .and_then(|v| v.l())
+        {
+            if !clip.is_null() {
+                let _ = env.call_method(
+                    &intent,
+                    "setClipData",
+                    "(Landroid/content/ClipData;)V",
+                    &[JValue::Object(&clip)],
+                );
+            }
+        }
 
         let _ = env
             .call_method(
