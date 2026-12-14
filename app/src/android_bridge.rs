@@ -705,3 +705,25 @@ fn launch_share_chooser(
     .map_err(|e| jni_err(env, "startActivity", e))?;
     Ok(())
 }
+
+/// Switches Android Activity orientation between sensor-landscape (fullscreen flipbook)
+/// and system default (`SCREEN_ORIENTATION_UNSPECIFIED`).
+pub fn set_landscape_fullscreen(enable: bool) {
+    let orientation: i32 = if enable { 6 } else { -1 };
+    let _ = with_android_env(|env, ctx_obj| {
+        let is_activity = env
+            .is_instance_of(ctx_obj, "android/app/Activity")
+            .map_err(|e| jni_err(env, "is_instance_of Activity", e))?;
+        if !is_activity {
+            return Ok(());
+        }
+        env.call_method(
+            ctx_obj,
+            "setRequestedOrientation",
+            "(I)V",
+            &[JValue::Int(orientation)],
+        )
+        .map_err(|e| jni_err(env, "setRequestedOrientation", e))?;
+        Ok(())
+    });
+}

@@ -101,7 +101,7 @@ pub fn NewsList(nav: Signal<Screen>) -> Element {
 
     rsx! {
         // 3 summary KPI cards
-        section { class: "kpi-grid", style: "grid-template-columns: repeat(3, minmax(0, 1fr));",
+        section { class: "stat-grid-3",
             div { class: "glass-card stat-card",
                 div { class: "stat-top",
                     div {
@@ -235,7 +235,7 @@ pub fn NewsList(nav: Signal<Screen>) -> Element {
 
                             rsx! {
                                 div { key: "{post_id}", class: "news-card",
-                                    div { style: "display:flex;gap:16px;align-items:flex-start;flex:1;min-width:0;",
+                                    div { class: "news-card-main",
                                         if let Some(url) = thumb_url {
                                             img { class: "news-thumb", src: "{url}", alt: "{post.title}" }
                                         }
@@ -690,7 +690,7 @@ fn NewsFormInner(existing: Option<NewsPost>, nav: Signal<Screen>) -> Element {
                     if pending_image().is_none() {
                         if let Some(url) = current_img_url {
                             div { style: "margin-top:12px;",
-                                img { class: "news-thumb", style: "width:220px;height:140px;", src: "{url}", alt: "Sampul saat ini" }
+                                img { class: "news-preview-img", src: "{url}", alt: "Sampul saat ini" }
                             }
                         }
                     }

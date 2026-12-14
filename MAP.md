@@ -57,7 +57,7 @@ Nilai status: `open`, `in progress`, `done`.
 | Screening create | done | `Kader\ScreeningController::create/store` |
 | Screening detail + edit + delete | done | `show/update/destroy` |
 | Screening export (XLSX) | done | `exportExcel` (`export::export_workbook_with_kaders`) |
-| Materials / 3D flipbook viewer | done | `MaterialController`, `materi.blade.php` — buku/jurnal 3D (1/2 halaman, klik/swipe/panah, zoom, fullscreen, 29 halaman WebP) |
+| Materials / 3D flipbook viewer | done | `MaterialController`, `materi.blade.php` — engine flipbook GPU 3D lokal (`app/assets/situba-flipbook.js`, tanpa CDN) urutan halaman beruntun `1, 2, 3...` di Portrait & otomatis rotasi Android landscape 2-halaman (`1–2, 3–4...`) saat layar penuh murni (hanya flipbook + tombol tutup), swipe 1:1, zoom, thumbnail 29 halaman WebP |
 | Puskesmas & Kelurahan/Mitra info | done | `Kader\PuskesmasController`, `Kader\KelurahanController` |
 | Profile view + edit + avatar | done | `ProfileController`, `profile/edit.blade.php` |
 | Photo / GPS capture on screening | done (desktop photo + manual GPS) | Upload ke bucket privat `screening-photos` + signed URL preview; GPS otomatis perangkat ditunda ke Wave 3 |
@@ -80,8 +80,9 @@ Nilai status: `open`, `in progress`, `done`.
 | --- | --- | --- |
 | `app/Dioxus.toml`, ikon SITUBA (`app/android-res/`) & `scripts/build-android.ps1` | done | Target `aarch64-linux-android` & `x86_64-linux-android`, `target_sdk = 35`, `compile_sdk = 35`, `[android.raw]` `<queries>`, profil ukuran `opt-level = "z"`, ikon adaptive + legacy SITUBA (`manganis 0.7.10` hanya mendukung 64-bit) |
 | Auto-login & background token keep-alive | done | `state.rs` + `android_bridge.rs` (`SharedPreferences` `"situba_auth"` sinkron + cache `profile_json` + `last_phone`, keep-alive `tokio::time::sleep(300s)` di `main.rs`, tahan offline sementara) |
-| Native Android file picker, external URL intent & `.xlsx` Share Sheet | done | `android_bridge.rs` (`MediaStore.Downloads` `is_pending` + `ClipData` Share chooser + `getExternalFilesDir` fallback, `open_external_url` JNI fallback) + `FileReader` picker di `components.rs` + `safe-area-inset` di `css.rs` |
+| Native Android file picker, external URL intent, `.xlsx` Share Sheet & orientasi flipbook | done | `android_bridge.rs` (`MediaStore.Downloads` `is_pending` + `ClipData` Share chooser + `getExternalFilesDir` fallback, `open_external_url` JNI fallback, `set_landscape_fullscreen` JNI ke `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`) + `FileReader` picker di `components.rs` + `safe-area-inset` di `css.rs` |
 | Device GPS location capture | done | Izin `location` fine + `request_gps_location()` (`navigator.geolocation`) + tombol **"Ambil Lokasi GPS"** di `screenings.rs` |
+| Native Android mobile UI (`<= 900px`) | done | `shell.rs` + `css.rs` (Bottom Navigation Bar 5 tab per peran, *Menu Bottom Sheet*, App Bar dengan tombol kembali kontekstual, auto scroll-to-top) + `.mobile-card-list` di `screenings.rs`, `dashboard.rs`, `management.rs`, `partnerships.rs` + polish `news.rs`, `info.rs`, `materials.rs` |
 | Release keystore signing & QA perangkat fisik | open | Tambahkan `[android.signing]` (`.jks`) sebelum publikasi Play Store |
 
 ---
@@ -94,7 +95,7 @@ Nilai status: `open`, `in progress`, `done`.
   - `mod.rs`, `setup.rs`, `login.rs`, `register.rs`, `shell.rs`
   - `dashboard.rs`, `screenings.rs`, `partnerships.rs`, `management.rs`
   - `news.rs`, `materials.rs`, `info.rs`, `profile.rs`
-  - `components.rs`, `icons.rs`, `css.rs`
+  - `components.rs`, `icons.rs`, `css.rs` (serta aset `app/assets/situba-flipbook.js` & `app/assets/icon.png`)
 
 ---
 

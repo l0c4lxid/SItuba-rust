@@ -20,7 +20,7 @@ Aplikasi ini mengimplementasikan tampilan **"Glassmorphism Hijau Puskesmas"** se
 | **Verifikasi Pengguna** | Pemda | Daftar pengguna lintas peran, filter & pencarian, tombol aktivasi/nonaktifkan massal per peran, serta halaman edit penuh `UserDetail` (`nik`, `organization`, `supervisor_id`, `kelurahan_user_id`, `rt_code`, `rw_code`, `address`, `notes`, `is_active`) |
 | **Data Kader** | Kelurahan, Puskesmas | Daftar kader binaan, toggle aktif/nonaktif dengan sinkronisasi `supervisor_id`, halaman detail `KaderDetail` (statistik & riwayat skrining kader), dan ekspor Excel `.xlsx` kader |
 | **Berita & Testimoni** | Semua | Daftar berita (`NewsList`), detail pembaca (`NewsDetail`), buat/edit beserta unggah gambar sampul ke `news-images` (`NewsForm`), serta publikasi / tarik draft (Pemda untuk semua, Puskesmas untuk beritanya sendiri) |
-| **Materi Edukasi** | Semua (upload oleh Pemda) | Viewer **Lembar Balik 3D** interaktif (mode 1/2 halaman, klik/swipe/panah keyboard, zoom `100%–200%`, layar penuh, thumbnail 29 halaman) + unduh/buka PDF (`materials` bucket) |
+| **Materi Edukasi** | Semua (upload oleh Pemda) | Viewer **Lembar Balik 3D** GPU mulus berbasis `app/assets/situba-flipbook.js` (tertanam lokal tanpa CDN: urutan halaman beruntun `1, 2, 3, 4...` di Portrait 1 halaman & langsung 2 halaman `1–2, 3–4, 5–6...` sambil memutar Android otomatis ke landscape saat **Layar Penuh**, animasi `rotateY` simetris bebas glitch, drag/swipe 1:1, zoom `100%–200%`, thumbnail 29 halaman, serta layar penuh murni hanya buku + tombol tutup) + unduh/buka PDF (`materials` bucket) |
 | **Profil & Keamanan Akun** | Semua | Edit nama, instansi/organisasi, NIK, alamat, catatan, unggah avatar (`avatars` bucket), dan formulir **Ganti Password** |
 
 ---
@@ -86,6 +86,7 @@ Kemampuan native Android yang sudah terpasang (`app/src/android_bridge.rs`, `sta
 - **Ekspor Excel Andal:** `.xlsx` bertimestamp ditulis atomik ke `MediaStore.Downloads` (`Download/SITUBA`, flag `is_pending` + fallback `getExternalFilesDir("Download")`) lalu membuka Share Sheet dengan `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION`.
 - **File Picker & Tautan Eksternal:** Pemilih berkas gambar/PDF memakai `FileReader.readAsDataURL` WebView (MIME `"application/pdf,image/*"`), serta pembuka Google Maps / PDF memakai Android `Intent.ACTION_VIEW` dengan deklarasi `<queries>` di manifest.
 - **GPS & Tata Letak Android 15:** Tombol **"Ambil Lokasi GPS"** (`navigator.geolocation`) dan padding `env(safe-area-inset-*)` untuk layar *edge-to-edge*.
+- **UI Mobile Native Android (`<= 900px`):** Navigasi bawah (*Bottom Navigation Bar* 5 tab per peran), *Menu Bottom Sheet*, app bar atas lengket dengan tombol kembali kontekstual (`parent_screen`), KPI 2×2 ringkas, dan daftar kartu mobile responsif (`.mobile-card-list`) pengganti tabel horizontal.
 
 > **Siap Rilis Play Store:** Sebelum unggah ke Play Store, tambahkan `[android.signing]` (`jks_file`, `jks_password`, `key_alias`, `key_password`) di `app/Dioxus.toml` (jangan pernah commit `.jks`/password ke git) dan lakukan QA di perangkat Android fisik.
 

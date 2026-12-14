@@ -226,7 +226,7 @@ pub fn PuskesmasInfo() -> Element {
                             }
                         }
                     }
-                    div { class: "span-12", style: "grid-column:span 2;",
+                    div { class: "span-12", style: "grid-column:1 / -1;",
                         p { class: "info-label", style: "text-transform:uppercase;letter-spacing:.06em;", "Alamat" }
                         div { style: "display:flex;align-items:flex-start;gap:8px;margin-top:4px;",
                             span { style: "color:#6b7280;margin-top:2px;", UiIcon { icon: Icon::MapPin, size: 16 } }

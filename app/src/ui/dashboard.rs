@@ -662,7 +662,7 @@ fn DashboardBody(
                 }
             } else {
                 div {
-                    class: "table-scroll",
+                    class: "table-scroll desktop-only-table",
                     tabindex: 0,
                     role: "region",
                     "aria-label": "Tabel aktivitas skrining terbaru",
@@ -717,6 +717,48 @@ fn DashboardBody(
                                                 div { class: "cell-sub", "{fmt_time_wib(s.created_at)}" }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { class: "mobile-card-list",
+                    for s in recent.iter() {
+                        {
+                            let pos = symptom_count(&s.answers);
+                            let id = s.id;
+                            let addr = s.patient_address_domisili
+                                .as_deref()
+                                .filter(|v| !v.trim().is_empty())
+                                .unwrap_or(s.patient_address.as_str());
+                            let officer = if role == Role::Kader {
+                                text_or_dash(s.patient_address_kelurahan.as_deref())
+                            } else {
+                                kader_map.get(&s.kader_id).cloned().unwrap_or_else(|| "Kader".to_string())
+                            };
+                            rsx! {
+                                button {
+                                    key: "m-rec-{id}",
+                                    class: "mobile-card mobile-card-tap",
+                                    r#type: "button",
+                                    onclick: move |_| nav.set(Screen::Detail(id)),
+                                    div { class: "mobile-card-top",
+                                        div { style: "min-width:0;",
+                                            div { class: "cell-main", "{s.patient_name}" }
+                                            div { class: "cell-sub", "{text_or_dash(Some(addr))}" }
+                                        }
+                                        span {
+                                            class: if pos > 0 { "count-pill count-pill-red" } else { "count-pill count-pill-green" },
+                                            "{pos} gejala"
+                                        }
+                                    }
+                                    div { class: "mobile-card-foot",
+                                        span { class: "cell-sub",
+                                            "{officer} · RT {text_or_dash(s.patient_address_rt.as_deref())} / RW {text_or_dash(s.patient_address_rw.as_deref())}"
+                                        }
+                                        span { class: "cell-sub", "{fmt_date_short_id(s.created_at)} · {fmt_time_wib(s.created_at)}" }
                                     }
                                 }
                             }

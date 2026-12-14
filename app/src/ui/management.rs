@@ -373,7 +373,7 @@ fn ProfileDirectory(
                     }
                     if allow_role_filter {
                         select {
-                            style: "width:auto;min-width:155px;",
+                            class: "filter-select",
                             value: "{role_filter}",
                             onchange: move |e| {
                                 role_filter.set(e.value());
@@ -398,7 +398,7 @@ fn ProfileDirectory(
                     }
                     if kind == DirectoryKind::AllUsers {
                         select {
-                            style: "width:auto;min-width:165px;",
+                            class: "filter-select",
                             value: "{bulk_status}",
                             onchange: move |e| bulk_status.set(e.value()),
                             option { value: "active", "Aktifkan Semua" }
@@ -494,7 +494,7 @@ fn ProfileDirectory(
                         }
                     } else {
                         div {
-                            class: "table-scroll",
+                            class: "table-scroll desktop-only-table",
                             tabindex: 0,
                             role: "region",
                             "aria-label": "Tabel direktori akun",
@@ -646,6 +646,141 @@ fn ProfileDirectory(
                                                                         span { class: "pill-toggle-knob" }
                                                                     }
                                                                 }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        div { class: "mobile-card-list",
+                            for (idx, p) in scoped[start..end].iter().enumerate() {
+                                {
+                                    let row_no = start + idx + 1;
+                                    let pid = p.id;
+                                    let is_self = pid == my_id;
+                                    let is_busy = busy_id() == Some(pid);
+                                    let is_kel_active = p.supervisor_id == Some(my_id);
+                                    let is_kel_pending = p.pending_supervisor_id == Some(my_id) && !is_kel_active;
+                                    let pname = p.name.clone();
+                                    let area_label = p.area().unwrap_or_else(|| text_or_dash(p.address.as_deref()));
+
+                                    rsx! {
+                                        div { key: "m-prof-{pid}", class: "mobile-card",
+                                            div { class: "mobile-card-top",
+                                                div { style: "display:flex;align-items:center;gap:10px;min-width:0;",
+                                                    div { class: "avatar-sm", style: "width:34px;height:34px;font-size:11px;", "{initials(&p.name)}" }
+                                                    div { style: "min-width:0;",
+                                                        if kind == DirectoryKind::Kaders {
+                                                            button {
+                                                                class: "cell-link",
+                                                                r#type: "button",
+                                                                onclick: move |_| nav.set(Screen::KaderDetail(pid)),
+                                                                "#{row_no} · {p.name}"
+                                                            }
+                                                        } else if kind == DirectoryKind::AllUsers {
+                                                            button {
+                                                                class: "cell-link",
+                                                                r#type: "button",
+                                                                onclick: move |_| nav.set(Screen::UserDetail(pid)),
+                                                                "#{row_no} · {p.name}"
+                                                            }
+                                                        } else if kind == DirectoryKind::KelurahanBinaan && is_kel_active {
+                                                            button {
+                                                                class: "cell-link",
+                                                                r#type: "button",
+                                                                onclick: move |_| nav.set(Screen::KelurahanDetail(pid)),
+                                                                "#{row_no} · {p.name}"
+                                                            }
+                                                        } else {
+                                                            div { class: "cell-main", "#{row_no} · {p.name}" }
+                                                        }
+                                                        div { class: "cell-sub", "{display_phone(&p.phone)} · {text_or_dash(p.organization.as_deref())}" }
+                                                    }
+                                                }
+                                                if kind == DirectoryKind::KelurahanBinaan {
+                                                    if is_kel_active {
+                                                        span { class: "badge badge-ok", "Aktif" }
+                                                    } else if is_kel_pending {
+                                                        span { class: "badge badge-warn", "Menunggu" }
+                                                    } else {
+                                                        span { class: "badge badge-info", "Tidak aktif" }
+                                                    }
+                                                } else if p.is_active {
+                                                    span { class: "badge badge-ok", "Aktif" }
+                                                } else {
+                                                    span { class: "badge badge-warn", "Tidak Aktif" }
+                                                }
+                                            }
+                                            div { class: "mobile-card-meta",
+                                                span { class: "badge badge-info", "{p.role.label()}" }
+                                                span { "{area_label}" }
+                                            }
+                                            div { class: "mobile-card-foot",
+                                                span { class: "cell-sub", "Dibuat {fmt_date_short_id(p.created_at)}" }
+                                                div { class: "row-actions",
+                                                    if kind == DirectoryKind::KelurahanBinaan {
+                                                        if is_kel_active {
+                                                            button {
+                                                                class: "btn btn-sm",
+                                                                r#type: "button",
+                                                                onclick: move |_| nav.set(Screen::KelurahanDetail(pid)),
+                                                                "Detail"
+                                                            }
+                                                            button {
+                                                                class: "btn btn-sm btn-danger",
+                                                                r#type: "button",
+                                                                disabled: is_busy,
+                                                                onclick: move |_| confirm_detach_kel.set(Some((pid, pname.clone()))),
+                                                                "Lepas"
+                                                            }
+                                                        } else if is_kel_pending {
+                                                            button {
+                                                                class: "btn btn-sm btn-primary",
+                                                                r#type: "button",
+                                                                disabled: is_busy,
+                                                                onclick: {
+                                                                    let mut app = approve_kelurahan.clone();
+                                                                    move |_| app(pid)
+                                                                },
+                                                                UiIcon { icon: Icon::Check, size: 14 }
+                                                                span { "Setujui" }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        if kind == DirectoryKind::Kaders {
+                                                            button {
+                                                                class: "btn btn-sm",
+                                                                r#type: "button",
+                                                                onclick: move |_| nav.set(Screen::KaderDetail(pid)),
+                                                                "Detail"
+                                                            }
+                                                        } else if kind == DirectoryKind::AllUsers {
+                                                            button {
+                                                                class: "btn btn-sm",
+                                                                r#type: "button",
+                                                                onclick: move |_| nav.set(Screen::UserDetail(pid)),
+                                                                "Detail"
+                                                            }
+                                                        }
+                                                        if allow_toggle_active && !is_self {
+                                                            button {
+                                                                class: if p.is_active { "pill-toggle is-on" } else { "pill-toggle" },
+                                                                r#type: "button",
+                                                                disabled: is_busy,
+                                                                title: if p.is_active { "Nonaktifkan" } else { "Aktifkan" },
+                                                                "aria-label": if p.is_active { "Nonaktifkan akun" } else { "Aktifkan akun" },
+                                                                onclick: {
+                                                                    let active = p.is_active;
+                                                                    let sup = p.supervisor_id;
+                                                                    let mut toggle = toggle.clone();
+                                                                    move |_| toggle(pid, active, sup)
+                                                                },
+                                                                span { class: "pill-toggle-knob" }
                                                             }
                                                         }
                                                     }

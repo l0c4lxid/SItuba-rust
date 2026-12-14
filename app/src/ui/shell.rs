@@ -48,6 +48,14 @@ pub fn Shell() -> Element {
     let screen = use_signal(|| Screen::Dashboard);
     let mut sidebar_open = use_signal(|| false);
     let mut profile_menu_open = use_signal(|| false);
+    let mut mobile_menu_open = use_signal(|| false);
+
+    use_effect(move || {
+        let _ = screen();
+        spawn(async {
+            let _ = document::eval("window.scrollTo(0, 0);").await;
+        });
+    });
 
     let profile = ctx.profile.cloned();
     let role = profile.as_ref().map(|p| p.role).unwrap_or(Role::Kader);
@@ -57,14 +65,17 @@ pub fn Shell() -> Element {
     let notice_signal = ctx.notice;
     let logout_ctx_side = ctx.clone();
     let logout_ctx_menu = ctx.clone();
+    let logout_ctx_sheet = ctx.clone();
 
     let navigate = move |target: Screen| {
         let mut s = screen;
         let mut sb = sidebar_open;
         let mut pm = profile_menu_open;
+        let mut mm = mobile_menu_open;
         s.set(target);
         sb.set(false);
         pm.set(false);
+        mm.set(false);
     };
 
     let profile_label = if role == Role::Pemda {
@@ -297,7 +308,24 @@ pub fn Shell() -> Element {
                             onclick: move |_| sidebar_open.set(!sidebar_open()),
                             UiIcon { icon: Icon::Menu, size: 20 }
                         }
-                        div {
+                        if let Some(back_target) = parent_screen(screen()) {
+                            button {
+                                class: "mobile-back-btn",
+                                r#type: "button",
+                                "aria-label": "Kembali",
+                                onclick: move |_| navigate(back_target),
+                                UiIcon { icon: Icon::ArrowLeft, size: 20 }
+                            }
+                        } else {
+                            button {
+                                class: "mobile-brand-chip",
+                                r#type: "button",
+                                "aria-label": "Beranda",
+                                onclick: move |_| navigate(Screen::Dashboard),
+                                img { src: "{situba_logo_src()}", alt: "SITUBA" }
+                            }
+                        }
+                        div { class: "topbar-headings",
                             h1 { class: "topbar-title", "{title}" }
                             p { class: "topbar-sub", "{subtitle}" }
                         }
@@ -321,7 +349,7 @@ pub fn Shell() -> Element {
                             r#type: "button",
                             "aria-expanded": if profile_menu_open() { "true" } else { "false" },
                             onclick: move |_| profile_menu_open.set(!profile_menu_open()),
-                            if let Some(url) = avatar_url {
+                            if let Some(ref url) = avatar_url {
                                 img { class: "avatar-sm", src: "{url}", alt: "{user_name}" }
                             } else {
                                 div { class: "avatar-sm", "{initials(&user_name)}" }
@@ -330,7 +358,9 @@ pub fn Shell() -> Element {
                                 span { class: "profile-name", "{short_name}" }
                                 span { class: "profile-role", "{role.label()}" }
                             }
-                            UiIcon { icon: Icon::ChevronDown, size: 16 }
+                            span { class: "profile-chevron",
+                                UiIcon { icon: Icon::ChevronDown, size: 16 }
+                            }
                         }
 
                         if profile_menu_open() {
@@ -440,6 +470,322 @@ pub fn Shell() -> Element {
                     "© 2026 SITUBA Dashboard. All rights reserved."
                 }
             }
+
+            if mobile_menu_open() {
+                div {
+                    class: "mobile-sheet-backdrop",
+                    onclick: move |_| mobile_menu_open.set(false),
+                }
+                div {
+                    class: "mobile-sheet",
+                    role: "dialog",
+                    "aria-modal": "true",
+                    "aria-label": "Menu SITUBA",
+                    div { class: "mobile-sheet-handle" }
+                    div { class: "mobile-sheet-head",
+                        div { class: "mobile-sheet-user",
+                            if let Some(ref url) = avatar_url {
+                                img { class: "avatar-sm", src: "{url}", alt: "{user_name}" }
+                            } else {
+                                div { class: "avatar-sm", "{initials(&user_name)}" }
+                            }
+                            div { class: "mobile-sheet-user-meta",
+                                div { class: "mobile-sheet-name", "{user_name}" }
+                                div { class: "mobile-sheet-sub", "{user_phone} · {role.label()}" }
+                            }
+                        }
+                        button {
+                            class: "mobile-sheet-close",
+                            r#type: "button",
+                            "aria-label": "Tutup menu",
+                            onclick: move |_| mobile_menu_open.set(false),
+                            UiIcon { icon: Icon::Close, size: 18 }
+                        }
+                    }
+
+                    div { class: "mobile-sheet-grid",
+                        match role {
+                            Role::Kader => rsx! {
+                                SheetTile {
+                                    label: "Skrining Baru".to_string(),
+                                    icon: Icon::AddCircle,
+                                    active: matches!(screen(), Screen::NewScreening),
+                                    cta: true,
+                                    onclick: move |_| navigate(Screen::NewScreening),
+                                }
+                                SheetTile {
+                                    label: "Mitra Wilayah".to_string(),
+                                    icon: Icon::HandHeart,
+                                    active: matches!(screen(), Screen::Mitra),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::Mitra),
+                                }
+                                SheetTile {
+                                    label: profile_label.to_string(),
+                                    icon: Icon::UserSettings,
+                                    active: matches!(screen(), Screen::Profile),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::Profile),
+                                }
+                            },
+                            Role::Puskesmas => rsx! {
+                                SheetTile {
+                                    label: "Kelurahan Binaan".to_string(),
+                                    icon: Icon::Community,
+                                    active: matches!(screen(), Screen::KelurahanBinaan | Screen::KelurahanDetail(_)),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::KelurahanBinaan),
+                                }
+                                SheetTile {
+                                    label: "Berita & Testimoni".to_string(),
+                                    icon: Icon::Newspaper,
+                                    active: matches!(screen(), Screen::News | Screen::NewsCreate | Screen::NewsEdit(_) | Screen::NewsDetail(_)),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::News),
+                                }
+                                SheetTile {
+                                    label: profile_label.to_string(),
+                                    icon: Icon::UserSettings,
+                                    active: matches!(screen(), Screen::Profile),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::Profile),
+                                }
+                            },
+                            Role::Kelurahan => rsx! {
+                                SheetTile {
+                                    label: "Puskesmas Mitra".to_string(),
+                                    icon: Icon::Hospital,
+                                    active: matches!(screen(), Screen::Puskesmas),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::Puskesmas),
+                                }
+                                SheetTile {
+                                    label: "Berita & Testimoni".to_string(),
+                                    icon: Icon::Newspaper,
+                                    active: matches!(screen(), Screen::News | Screen::NewsCreate | Screen::NewsEdit(_) | Screen::NewsDetail(_)),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::News),
+                                }
+                                SheetTile {
+                                    label: profile_label.to_string(),
+                                    icon: Icon::UserSettings,
+                                    active: matches!(screen(), Screen::Profile),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::Profile),
+                                }
+                            },
+                            Role::Pemda => rsx! {
+                                SheetTile {
+                                    label: "Kemitraan Wilayah".to_string(),
+                                    icon: Icon::GitMerge,
+                                    active: matches!(screen(), Screen::Partnerships | Screen::PartnershipEdit(_)),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::Partnerships),
+                                }
+                                SheetTile {
+                                    label: "Semua Berita".to_string(),
+                                    icon: Icon::Newspaper,
+                                    active: matches!(screen(), Screen::News | Screen::NewsCreate | Screen::NewsEdit(_) | Screen::NewsDetail(_)),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::News),
+                                }
+                                SheetTile {
+                                    label: profile_label.to_string(),
+                                    icon: Icon::UserSettings,
+                                    active: matches!(screen(), Screen::Profile),
+                                    cta: false,
+                                    onclick: move |_| navigate(Screen::Profile),
+                                }
+                            },
+                        }
+                    }
+
+                    button {
+                        class: "mobile-sheet-logout",
+                        r#type: "button",
+                        onclick: move |_| {
+                            mobile_menu_open.set(false);
+                            let ctx = logout_ctx_sheet.clone();
+                            spawn(async move {
+                                if let Some(token) = ctx.token() {
+                                    let _ = ctx.client.sign_out(&token).await;
+                                }
+                                ctx.sign_out_local();
+                            });
+                        },
+                        UiIcon { icon: Icon::Logout, size: 17 }
+                        span { "Keluar dari Akun" }
+                    }
+                }
+            }
+
+            nav { class: "bottom-nav", "aria-label": "Navigasi bawah",
+                BottomNavItem {
+                    label: "Beranda".to_string(),
+                    icon: Icon::Dashboard,
+                    active: !mobile_menu_open() && matches!(screen(), Screen::Dashboard),
+                    onclick: move |_| navigate(Screen::Dashboard),
+                }
+                match role {
+                    Role::Kader => rsx! {
+                        BottomNavItem {
+                            label: "Skrining".to_string(),
+                            icon: Icon::Stethoscope,
+                            active: !mobile_menu_open() && matches!(
+                                screen(),
+                                Screen::Screenings | Screen::NewScreening | Screen::Detail(_) | Screen::Edit(_)
+                            ),
+                            onclick: move |_| navigate(Screen::Screenings),
+                        }
+                        BottomNavItem {
+                            label: "Materi".to_string(),
+                            icon: Icon::BookOpen,
+                            active: !mobile_menu_open() && matches!(screen(), Screen::Materials),
+                            onclick: move |_| navigate(Screen::Materials),
+                        }
+                        BottomNavItem {
+                            label: "Berita".to_string(),
+                            icon: Icon::Newspaper,
+                            active: !mobile_menu_open() && matches!(
+                                screen(),
+                                Screen::News | Screen::NewsCreate | Screen::NewsEdit(_) | Screen::NewsDetail(_)
+                            ),
+                            onclick: move |_| navigate(Screen::News),
+                        }
+                        BottomNavItem {
+                            label: "Menu".to_string(),
+                            icon: Icon::Menu,
+                            active: mobile_menu_open() || matches!(screen(), Screen::Mitra | Screen::Profile),
+                            onclick: move |_| {
+                                profile_menu_open.set(false);
+                                mobile_menu_open.set(!mobile_menu_open());
+                            },
+                        }
+                    },
+                    Role::Puskesmas => rsx! {
+                        BottomNavItem {
+                            label: "Skrining".to_string(),
+                            icon: Icon::Stethoscope,
+                            active: !mobile_menu_open() && matches!(
+                                screen(),
+                                Screen::Screenings | Screen::Detail(_) | Screen::Edit(_)
+                            ),
+                            onclick: move |_| navigate(Screen::Screenings),
+                        }
+                        BottomNavItem {
+                            label: "Kader".to_string(),
+                            icon: Icon::Group,
+                            active: !mobile_menu_open() && matches!(screen(), Screen::Kaders | Screen::KaderDetail(_)),
+                            onclick: move |_| navigate(Screen::Kaders),
+                        }
+                        BottomNavItem {
+                            label: "Materi".to_string(),
+                            icon: Icon::BookOpen,
+                            active: !mobile_menu_open() && matches!(screen(), Screen::Materials),
+                            onclick: move |_| navigate(Screen::Materials),
+                        }
+                        BottomNavItem {
+                            label: "Menu".to_string(),
+                            icon: Icon::Menu,
+                            active: mobile_menu_open() || matches!(
+                                screen(),
+                                Screen::KelurahanBinaan
+                                    | Screen::KelurahanDetail(_)
+                                    | Screen::News
+                                    | Screen::NewsCreate
+                                    | Screen::NewsEdit(_)
+                                    | Screen::NewsDetail(_)
+                                    | Screen::Profile
+                            ),
+                            onclick: move |_| {
+                                profile_menu_open.set(false);
+                                mobile_menu_open.set(!mobile_menu_open());
+                            },
+                        }
+                    },
+                    Role::Kelurahan => rsx! {
+                        BottomNavItem {
+                            label: "Skrining".to_string(),
+                            icon: Icon::Stethoscope,
+                            active: !mobile_menu_open() && matches!(
+                                screen(),
+                                Screen::Screenings | Screen::Detail(_) | Screen::Edit(_)
+                            ),
+                            onclick: move |_| navigate(Screen::Screenings),
+                        }
+                        BottomNavItem {
+                            label: "Kader".to_string(),
+                            icon: Icon::Group,
+                            active: !mobile_menu_open() && matches!(screen(), Screen::Kaders | Screen::KaderDetail(_)),
+                            onclick: move |_| navigate(Screen::Kaders),
+                        }
+                        BottomNavItem {
+                            label: "Materi".to_string(),
+                            icon: Icon::BookOpen,
+                            active: !mobile_menu_open() && matches!(screen(), Screen::Materials),
+                            onclick: move |_| navigate(Screen::Materials),
+                        }
+                        BottomNavItem {
+                            label: "Menu".to_string(),
+                            icon: Icon::Menu,
+                            active: mobile_menu_open() || matches!(
+                                screen(),
+                                Screen::Puskesmas
+                                    | Screen::News
+                                    | Screen::NewsCreate
+                                    | Screen::NewsEdit(_)
+                                    | Screen::NewsDetail(_)
+                                    | Screen::Profile
+                            ),
+                            onclick: move |_| {
+                                profile_menu_open.set(false);
+                                mobile_menu_open.set(!mobile_menu_open());
+                            },
+                        }
+                    },
+                    Role::Pemda => rsx! {
+                        BottomNavItem {
+                            label: "Skrining".to_string(),
+                            icon: Icon::Stethoscope,
+                            active: !mobile_menu_open() && matches!(
+                                screen(),
+                                Screen::Screenings | Screen::Detail(_) | Screen::Edit(_)
+                            ),
+                            onclick: move |_| navigate(Screen::Screenings),
+                        }
+                        BottomNavItem {
+                            label: "Pengguna".to_string(),
+                            icon: Icon::ShieldUser,
+                            active: !mobile_menu_open() && matches!(screen(), Screen::Users | Screen::UserDetail(_)),
+                            onclick: move |_| navigate(Screen::Users),
+                        }
+                        BottomNavItem {
+                            label: "Materi".to_string(),
+                            icon: Icon::BookOpen,
+                            active: !mobile_menu_open() && matches!(screen(), Screen::Materials),
+                            onclick: move |_| navigate(Screen::Materials),
+                        }
+                        BottomNavItem {
+                            label: "Menu".to_string(),
+                            icon: Icon::Menu,
+                            active: mobile_menu_open() || matches!(
+                                screen(),
+                                Screen::Partnerships
+                                    | Screen::PartnershipEdit(_)
+                                    | Screen::News
+                                    | Screen::NewsCreate
+                                    | Screen::NewsEdit(_)
+                                    | Screen::NewsDetail(_)
+                                    | Screen::Profile
+                            ),
+                            onclick: move |_| {
+                                profile_menu_open.set(false);
+                                mobile_menu_open.set(!mobile_menu_open());
+                            },
+                        }
+                    },
+                }
+            }
         }
     }
 }
@@ -465,6 +811,65 @@ fn NavItem(
                 span { class: "sidenav-dot" }
             }
         }
+    }
+}
+
+#[component]
+fn BottomNavItem(
+    label: String,
+    icon: Icon,
+    active: bool,
+    onclick: EventHandler<MouseEvent>,
+) -> Element {
+    rsx! {
+        button {
+            class: if active { "bottom-nav-item active" } else { "bottom-nav-item" },
+            r#type: "button",
+            "aria-current": if active { "page" } else { "" },
+            onclick: move |e| onclick.call(e),
+            span { class: "bottom-nav-pill",
+                UiIcon { icon, size: 21 }
+            }
+            span { class: "bottom-nav-label", "{label}" }
+        }
+    }
+}
+
+#[component]
+fn SheetTile(
+    label: String,
+    icon: Icon,
+    active: bool,
+    cta: bool,
+    onclick: EventHandler<MouseEvent>,
+) -> Element {
+    let cls = match (active, cta) {
+        (true, _) => "mobile-sheet-tile active",
+        (false, true) => "mobile-sheet-tile tile-cta",
+        (false, false) => "mobile-sheet-tile",
+    };
+    rsx! {
+        button {
+            class: "{cls}",
+            r#type: "button",
+            onclick: move |e| onclick.call(e),
+            span { class: "mobile-sheet-tile-icon",
+                UiIcon { icon, size: 20 }
+            }
+            span { class: "mobile-sheet-tile-label", "{label}" }
+        }
+    }
+}
+
+fn parent_screen(screen: Screen) -> Option<Screen> {
+    match screen {
+        Screen::NewScreening | Screen::Detail(_) | Screen::Edit(_) => Some(Screen::Screenings),
+        Screen::KaderDetail(_) => Some(Screen::Kaders),
+        Screen::KelurahanDetail(_) => Some(Screen::KelurahanBinaan),
+        Screen::UserDetail(_) => Some(Screen::Users),
+        Screen::PartnershipEdit(_) => Some(Screen::Partnerships),
+        Screen::NewsCreate | Screen::NewsEdit(_) | Screen::NewsDetail(_) => Some(Screen::News),
+        _ => None,
     }
 }
 

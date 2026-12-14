@@ -206,7 +206,7 @@ pub fn ScreeningList(nav: Signal<Screen>) -> Element {
                         }
                     }
                     input {
-                        style: "width:auto;",
+                        class: "date-filter-input",
                         r#type: "date",
                         title: "Dari tanggal",
                         value: "{date_from}",
@@ -216,7 +216,7 @@ pub fn ScreeningList(nav: Signal<Screen>) -> Element {
                         },
                     }
                     input {
-                        style: "width:auto;",
+                        class: "date-filter-input",
                         r#type: "date",
                         title: "Sampai tanggal",
                         value: "{date_to}",
@@ -283,7 +283,7 @@ pub fn ScreeningList(nav: Signal<Screen>) -> Element {
                         }
                     } else {
                         div {
-                            class: "table-scroll",
+                            class: "table-scroll desktop-only-table",
                             tabindex: 0,
                             role: "region",
                             "aria-label": "Tabel data skrining pasien",
@@ -375,6 +375,77 @@ pub fn ScreeningList(nav: Signal<Screen>) -> Element {
                                                                     UiIcon { icon: Icon::Trash, size: 13 }
                                                                 }
                                                             }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        div { class: "mobile-card-list",
+                            for (idx, s) in filtered[start..end].iter().enumerate() {
+                                {
+                                    let row_no = start + idx + 1;
+                                    let id = s.id;
+                                    let pos = screening::symptom_count(&s.answers);
+                                    let age_label = s.patient_age.map(|a| a.to_string()).unwrap_or_else(|| "-".to_string());
+                                    rsx! {
+                                        div { key: "m-scr-{id}", class: "mobile-card",
+                                            div { class: "mobile-card-top",
+                                                div { style: "min-width:0;",
+                                                    button {
+                                                        class: "cell-link",
+                                                        r#type: "button",
+                                                        onclick: move |_| nav.set(Screen::Detail(id)),
+                                                        "#{row_no} · {s.patient_name}"
+                                                    }
+                                                    div { class: "cell-sub",
+                                                        "NIK {text_or_dash(s.patient_nik.as_deref())} · {text_or_dash(s.patient_gender.as_deref())} · {age_label} th"
+                                                    }
+                                                }
+                                                StatusBadge { suspect: screening::is_suspect(s) }
+                                            }
+                                            div { class: "mobile-card-meta",
+                                                span {
+                                                    "{text_or_dash(s.patient_address_kelurahan.as_deref())} · RT {text_or_dash(s.patient_address_rt.as_deref())} / RW {text_or_dash(s.patient_address_rw.as_deref())}"
+                                                }
+                                                if my_role != Role::Kader {
+                                                    span {
+                                                        "Kader: {kader_names.get(&s.kader_id).cloned().unwrap_or_else(|| \"-\".to_string())}"
+                                                    }
+                                                }
+                                            }
+                                            div { class: "mobile-card-foot",
+                                                div { style: "display:flex;align-items:center;gap:8px;",
+                                                    span {
+                                                        class: if pos > 0 { "count-pill count-pill-red" } else { "count-pill count-pill-green" },
+                                                        "{pos} gejala"
+                                                    }
+                                                    span { class: "cell-sub", "{fmt_date_short_id(s.created_at)} · {fmt_time_wib(s.created_at)}" }
+                                                }
+                                                div { class: "row-actions",
+                                                    button {
+                                                        class: "btn btn-sm",
+                                                        r#type: "button",
+                                                        onclick: move |_| nav.set(Screen::Detail(id)),
+                                                        "Detail"
+                                                    }
+                                                    if can_modify {
+                                                        button {
+                                                            class: "btn btn-sm btn-outline-blue",
+                                                            r#type: "button",
+                                                            onclick: move |_| nav.set(Screen::Edit(id)),
+                                                            UiIcon { icon: Icon::Edit, size: 13 }
+                                                            span { "Edit" }
+                                                        }
+                                                        button {
+                                                            class: "btn btn-sm btn-danger",
+                                                            r#type: "button",
+                                                            onclick: move |_| pending_delete.set(Some(id)),
+                                                            UiIcon { icon: Icon::Trash, size: 13 }
                                                         }
                                                     }
                                                 }

@@ -122,7 +122,7 @@ pub fn PartnershipList(nav: Signal<Screen>) -> Element {
                         }
                     } else {
                         div {
-                            class: "table-scroll",
+                            class: "table-scroll desktop-only-table",
                             tabindex: 0,
                             role: "region",
                             "aria-label": "Tabel kemitraan kelurahan dan puskesmas",
@@ -193,6 +193,67 @@ pub fn PartnershipList(nav: Signal<Screen>) -> Element {
                                                                 span { "Atur" }
                                                             }
                                                         }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        div { class: "mobile-card-list",
+                            for (idx, kel) in kelurahans[start..end].iter().enumerate() {
+                                {
+                                    let row_no = start + idx + 1;
+                                    let kel_id = kel.id;
+                                    let sup_name = kel.supervisor_id.and_then(|id| puskesmas_map.get(&id).cloned());
+                                    let pending_info = kel.pending_supervisor_id.and_then(|pid| {
+                                        puskesmas_map.get(&pid).map(|pname| (pid, pname.clone()))
+                                    });
+                                    let kel_name_for_approve = kel.name.clone();
+                                    let is_busy = busy_id() == Some(kel_id);
+                                    rsx! {
+                                        div { key: "m-part-{kel_id}", class: "mobile-card",
+                                            div { class: "mobile-card-top",
+                                                div { style: "min-width:0;",
+                                                    div { class: "cell-main", "#{row_no} · {kel.name}" }
+                                                    div { class: "cell-sub", "{text_or_dash(kel.address.as_deref())}" }
+                                                }
+                                                if let Some(sname) = sup_name {
+                                                    span { class: "badge badge-info", "{sname}" }
+                                                } else {
+                                                    span { class: "badge badge-warn", "Belum bermitra" }
+                                                }
+                                            }
+                                            if let Some((_, ref pname)) = pending_info {
+                                                div { class: "mobile-card-meta",
+                                                    span { class: "badge badge-warn", "Permintaan dari: {pname}" }
+                                                }
+                                            }
+                                            div { class: "mobile-card-foot",
+                                                span { class: "cell-sub", "{kel.organization.as_deref().unwrap_or(\"Kelurahan\")}" }
+                                                div { class: "row-actions",
+                                                    if let Some((pid, pname)) = pending_info {
+                                                        button {
+                                                            class: "btn btn-sm btn-primary",
+                                                            r#type: "button",
+                                                            disabled: is_busy,
+                                                            onclick: {
+                                                                let mut approve = quick_approve.clone();
+                                                                let kname = kel_name_for_approve.clone();
+                                                                move |_| approve(kel_id, pid, kname.clone(), pname.clone())
+                                                            },
+                                                            UiIcon { icon: Icon::Check, size: 14 }
+                                                            span { "Setujui" }
+                                                        }
+                                                    }
+                                                    button {
+                                                        class: "glass-button btn-sm",
+                                                        r#type: "button",
+                                                        onclick: move |_| nav.set(Screen::PartnershipEdit(kel_id)),
+                                                        UiIcon { icon: Icon::GitMerge, size: 14 }
+                                                        span { "Atur" }
                                                     }
                                                 }
                                             }
