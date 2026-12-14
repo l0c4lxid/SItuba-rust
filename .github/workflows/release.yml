@@ -30,7 +30,7 @@ jobs:
       commit_sha: ${{ steps.meta.outputs.commit_sha }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.tag || github.ref }}
@@ -126,7 +126,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
 
       - name: Upload release notes artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-notes
           path: release-notes.md
@@ -137,7 +137,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
@@ -157,7 +157,7 @@ jobs:
           Compress-Archive -Path "dist/$exeName" -DestinationPath "dist/situba-v${{ needs.prepare.outputs.version }}-windows-x86_64.zip" -Force
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-x86_64
           path: dist/*
@@ -168,7 +168,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
@@ -200,7 +200,7 @@ jobs:
           tar -C dist -czf "dist/${BIN_NAME}.tar.gz" "$BIN_NAME"
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: linux-x86_64
           path: dist/*
@@ -208,7 +208,7 @@ jobs:
   build-macos:
     name: Build macOS (Apple Silicon & Intel)
     needs: prepare
-    runs-on: macos-14
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
@@ -219,7 +219,7 @@ jobs:
             arch_slug: x86_64
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
@@ -271,7 +271,7 @@ jobs:
           rm -rf "$APP_DIR"
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-${{ matrix.arch_slug }}
           path: dist/*.zip
@@ -290,7 +290,7 @@ jobs:
             abi: x86_64
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
@@ -309,18 +309,34 @@ jobs:
           done
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Setup Android SDK & NDK 27.2.12479018
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android API 35 & NDK
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+            echo "::error::sdkmanager tidak ditemukan di $SDK_DIR"
+            exit 1
+          fi
+          {
+            echo "ANDROID_HOME=$SDK_DIR"
+            echo "ANDROID_SDK_ROOT=$SDK_DIR"
+            echo "ANDROID_NDK_HOME=$SDK_DIR/ndk/27.2.12479018"
+            echo "NDK_HOME=$SDK_DIR/ndk/27.2.12479018"
+          } >> "$GITHUB_ENV"
+          {
+            echo "$SDK_DIR/cmdline-tools/latest/bin"
+            echo "$SDK_DIR/platform-tools"
+          } >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Setup Rust & Android target
         uses: dtolnay/rust-toolchain@stable
@@ -334,6 +350,8 @@ jobs:
 
       - name: Install dioxus-cli 0.7.12
         run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           if ! command -v cargo-binstall >/dev/null 2>&1; then
             curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
           fi
@@ -341,8 +359,6 @@ jobs:
 
       - name: Build & sign Android APK
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
           ANDROID_VERSION_NAME: ${{ needs.prepare.outputs.version }}
           ANDROID_VERSION_CODE: ${{ needs.prepare.outputs.android_version_code }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -358,7 +374,7 @@ jobs:
           rm -f /tmp/situba-release.jks
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-${{ matrix.abi }}
           path: dist/*.apk
@@ -369,13 +385,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
           ref: ${{ needs.prepare.outputs.commit_sha }}
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: raw-artifacts
 
