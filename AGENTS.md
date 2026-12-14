@@ -31,7 +31,9 @@ Dokumen ini disiapkan agar sesi AI / chat baru langsung memahami kondisi terkini
   - **Berita & Testimoni:** `NewsList`, `NewsForm`, `NewsDetail` dengan tabel `public.news_posts`, bucket `news-images`, serta alur `Publikasikan` / `Tarik Draft` (Pemda untuk semua berita; Puskesmas untuk beritanya sendiri).
   - **Registrasi Mandiri & Profil:** Layar `Register` (Pemilih peran `Kader` / `Puskesmas` / `Kelurahan`, RPC `registration_options()`, akun baru default `is_active = false`) + `ProfileView` edit `organization` & `nik` + formulir **Ganti Password** (`PUT /auth/v1/user`).
   - **Dashboard Analitik:** `Kelurahan` mendapat banner pengingat bila belum bermitra, **Top Kader Skrining**, dan **Persebaran per RW / RT** (dropdown RW); `Pemda` mendapat **Persebaran per Kelurahan** (fallback ke `MonthlyLineChart` bila kosong).
-- **Wave 3 (Android Target & Device GPS Plugin):** Masih `open` (membutuhkan Android SDK/NDK, JDK, `dx` CLI).
+- **Wave 3 (Android Build & Native Plugins):**
+  - **APK Build Pipeline (`done`):** Target `aarch64-linux-android` + `x86_64-linux-android`, `app/Dioxus.toml` (`id.go.situba.app`), dan build via `dx` CLI v0.7.12 (`dx bundle --android --package-types apk --no-default-features --features mobile --target aarch64-linux-android`) telah berhasil menghasilkan `target\dx\situba\debug\android\app\app\build\outputs\apk\debug\app-debug.apk`.
+  - **Native Android Plugins (`open`):** Pemilih file Android (`pick_file`), pembuka tautan eksternal (`open_url` / Android Intent), Share Sheet untuk ekspor `.xlsx` dari sandbox, serta plugin GPS perangkat (`ACCESS_FINE_LOCATION`) masih menjadi tindak lanjut Wave 3.
 
 ---
 

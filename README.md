@@ -61,6 +61,28 @@ cargo build -p situba
 cargo run -p situba
 ```
 
+### Build Android APK (`dx` CLI)
+
+Membutuhkan target Rust `aarch64-linux-android`, `dx` CLI (`dioxus-cli`), JDK 17, Android SDK (`platforms;android-35`, `build-tools;35.0.0`), dan Android NDK (`ndk;27.2.12479018`). Konfigurasi bundle berada di [`app/Dioxus.toml`](app/Dioxus.toml).
+
+Jalankan dari direktori `d:\Coding\SItuba-rust\app` pada PowerShell:
+
+```powershell
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:ANDROID_NDK_HOME = "$env:ANDROID_HOME\ndk\27.2.12479018"
+$env:NDK_HOME = $env:ANDROID_NDK_HOME
+$env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:PATH"
+
+dx bundle --android --package-types apk --no-default-features --features mobile --target aarch64-linux-android
+```
+
+Hasil build APK tersedia di:
+`target\dx\situba\debug\android\app\app\build\outputs\apk\debug\app-debug.apk`
+
+> **Catatan Android (Wave 3):** APK sudah dapat dikompilasi dan dipasang, namun beberapa fitur khusus perangkat seperti `pick_file`, `open_url`, Share Sheet ekspor `.xlsx`, dan pembacaan GPS perangkat otomatis masih berupa placeholder (`open`).
+
 ---
 
 ## Konfigurasi Supabase

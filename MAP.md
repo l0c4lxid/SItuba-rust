@@ -75,10 +75,11 @@ Nilai status: `open`, `in progress`, `done`.
 
 ### Wave 3 — Android
 
-| Unit | State | Blocker / Kebutuhan |
+| Unit | State | Catatan / Kebutuhan |
 | --- | --- | --- |
-| Android target build | open | JDK, Android SDK/NDK, `dx` CLI |
-| Device location & file picker Android | open | Menunggu target Android aktif |
+| `app/Dioxus.toml` & Android APK build (`aarch64-linux-android`) | done | APK terkompilasi via `dx bundle --android --package-types apk --no-default-features --features mobile` (`app-debug.apk`); memakai JDK 17, SDK `android-35`, `build-tools;35.0.0`, NDK `27.2.12479018` |
+| Native Android file picker, external URL intent & `.xlsx` Share Sheet | open | Saat ini `pick_file` / `open_url` pada `target_os = "android"` masih placeholder di `app/src/ui/components.rs` |
+| Device GPS location plugin | open | Membutuhkan izin manifest `ACCESS_FINE_LOCATION` & bridge lokasi perangkat Android |
 
 ---
 
