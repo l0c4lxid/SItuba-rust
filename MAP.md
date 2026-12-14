@@ -57,7 +57,7 @@ Nilai status: `open`, `in progress`, `done`.
 | Screening create | done | `Kader\ScreeningController::create/store` |
 | Screening detail + edit + delete | done | `show/update/destroy` |
 | Screening export (XLSX) | done | `exportExcel` (`export::export_workbook_with_kaders`) |
-| Materials / flipbook listing | done | `MaterialController`, `kader/materi.blade.php` |
+| Materials / 3D flipbook viewer | done | `MaterialController`, `materi.blade.php` — buku/jurnal 3D (1/2 halaman, klik/swipe/panah, zoom, fullscreen, 29 halaman WebP) |
 | Puskesmas & Kelurahan/Mitra info | done | `Kader\PuskesmasController`, `Kader\KelurahanController` |
 | Profile view + edit + avatar | done | `ProfileController`, `profile/edit.blade.php` |
 | Photo / GPS capture on screening | done (desktop photo + manual GPS) | Upload ke bucket privat `screening-photos` + signed URL preview; GPS otomatis perangkat ditunda ke Wave 3 |
@@ -78,7 +78,7 @@ Nilai status: `open`, `in progress`, `done`.
 
 | Unit | State | Catatan / Kebutuhan |
 | --- | --- | --- |
-| `app/Dioxus.toml`, ikon aplikasi & split-ABI `--release` build | done | Target `aarch64-linux-android` & `x86_64-linux-android`, `target_sdk = 35`, `compile_sdk = 35`, `[android.raw]` `<queries>`, profil ukuran `opt-level = "z"`, ikon `assets/icon.png` (`manganis 0.7.10` hanya mendukung 64-bit) |
+| `app/Dioxus.toml`, ikon SITUBA (`app/android-res/`) & `scripts/build-android.ps1` | done | Target `aarch64-linux-android` & `x86_64-linux-android`, `target_sdk = 35`, `compile_sdk = 35`, `[android.raw]` `<queries>`, profil ukuran `opt-level = "z"`, ikon adaptive + legacy SITUBA (`manganis 0.7.10` hanya mendukung 64-bit) |
 | Auto-login & background token keep-alive | done | `state.rs` + `android_bridge.rs` (`SharedPreferences` `"situba_auth"` sinkron + cache `profile_json` + `last_phone`, keep-alive `tokio::time::sleep(300s)` di `main.rs`, tahan offline sementara) |
 | Native Android file picker, external URL intent & `.xlsx` Share Sheet | done | `android_bridge.rs` (`MediaStore.Downloads` `is_pending` + `ClipData` Share chooser + `getExternalFilesDir` fallback, `open_external_url` JNI fallback) + `FileReader` picker di `components.rs` + `safe-area-inset` di `css.rs` |
 | Device GPS location capture | done | Izin `location` fine + `request_gps_location()` (`navigator.geolocation`) + tombol **"Ambil Lokasi GPS"** di `screenings.rs` |

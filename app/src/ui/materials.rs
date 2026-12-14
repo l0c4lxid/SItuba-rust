@@ -337,25 +337,6 @@ pub fn Materials() -> Element {
                 let has_prev = left_idx > 0;
                 let has_next = right_idx.unwrap_or(left_idx) + 1 < page_count;
 
-                let go_prev = move || {
-                    if !has_prev || page_count == 0 {
-                        return;
-                    }
-                    let next_idx = prev_page_idx(left_idx, is_spread);
-                    current_page.set(next_idx);
-                    flip_dir.set("prev");
-                    flip_seq.set(flip_seq() + 1);
-                };
-                let go_next = move || {
-                    if !has_next || page_count == 0 {
-                        return;
-                    }
-                    let next_idx = next_page_idx(left_idx, right_idx, page_count, is_spread);
-                    current_page.set(next_idx);
-                    flip_dir.set("next");
-                    flip_seq.set(flip_seq() + 1);
-                };
-
                 let page_badge = match right_idx {
                     Some(r) => format!("Hal. {}–{} / {page_count}", left_idx + 1, r + 1),
                     None => format!("Hal. {} / {page_count}", left_idx + 1),
@@ -383,8 +364,12 @@ pub fn Materials() -> Element {
                             class: "{stage_class}",
                             tabindex: "0",
                             onkeydown: move |e| match e.key() {
-                                Key::ArrowRight => go_next(),
-                                Key::ArrowLeft => go_prev(),
+                                Key::ArrowRight if has_next => {
+                                    step_next(current_page, flip_dir, flip_seq, left_idx, right_idx, page_count, is_spread);
+                                }
+                                Key::ArrowLeft if has_prev => {
+                                    step_prev(current_page, flip_dir, flip_seq, left_idx, is_spread);
+                                }
                                 Key::Escape if fullscreen() => fullscreen.set(false),
                                 _ => {}
                             },
@@ -402,7 +387,9 @@ pub fn Materials() -> Element {
                                         r#type: "button",
                                         title: "Halaman sebelumnya",
                                         disabled: !has_prev,
-                                        onclick: move |_| go_prev(),
+                                        onclick: move |_| {
+                                            step_prev(current_page, flip_dir, flip_seq, left_idx, is_spread);
+                                        },
                                         UiIcon { icon: Icon::ArrowLeft, size: 16 }
                                     }
                                     span { class: "flip-pill-label", "{page_badge}" }
@@ -411,7 +398,9 @@ pub fn Materials() -> Element {
                                         r#type: "button",
                                         title: "Halaman berikutnya",
                                         disabled: !has_next,
-                                        onclick: move |_| go_next(),
+                                        onclick: move |_| {
+                                            step_next(current_page, flip_dir, flip_seq, left_idx, right_idx, page_count, is_spread);
+                                        },
                                         UiIcon { icon: Icon::ArrowRight, size: 16 }
                                     }
 
@@ -486,10 +475,10 @@ pub fn Materials() -> Element {
                                     if let Some(start_x) = swipe_start_x() {
                                         let dx = e.client_coordinates().x - start_x;
                                         swipe_start_x.set(None);
-                                        if dx <= -45.0 {
-                                            go_next();
-                                        } else if dx >= 45.0 {
-                                            go_prev();
+                                        if dx <= -45.0 && has_next {
+                                            step_next(current_page, flip_dir, flip_seq, left_idx, right_idx, page_count, is_spread);
+                                        } else if dx >= 45.0 && has_prev {
+                                            step_prev(current_page, flip_dir, flip_seq, left_idx, is_spread);
                                         }
                                     }
                                 },
@@ -503,7 +492,11 @@ pub fn Materials() -> Element {
                                         div {
                                             class: "flip-sheet flip-sheet-left",
                                             title: "Klik untuk halaman sebelumnya",
-                                            onclick: move |_| go_prev(),
+                                            onclick: move |_| {
+                                                if has_prev {
+                                                    step_prev(current_page, flip_dir, flip_seq, left_idx, is_spread);
+                                                }
+                                            },
                                             if let Some(url) = ctx.client.resolve_material_url(&pages[left_idx].url, pages[left_idx].storage_path.as_deref()) {
                                                 img { src: "{url}", alt: "{pages[left_idx].title}", draggable: false }
                                             }
@@ -512,7 +505,11 @@ pub fn Materials() -> Element {
                                         div {
                                             class: "flip-sheet flip-sheet-right",
                                             title: "Klik untuk halaman berikutnya",
-                                            onclick: move |_| go_next(),
+                                            onclick: move |_| {
+                                                if has_next {
+                                                    step_next(current_page, flip_dir, flip_seq, left_idx, right_idx, page_count, is_spread);
+                                                }
+                                            },
                                             if let Some(url) = ctx.client.resolve_material_url(&pages[r_idx].url, pages[r_idx].storage_path.as_deref()) {
                                                 img { src: "{url}", alt: "{pages[r_idx].title}", draggable: false }
                                             }
@@ -521,18 +518,18 @@ pub fn Materials() -> Element {
                                     } else {
                                         div {
                                             class: "flip-sheet flip-sheet-single",
+                                            onclick: move |_| {
+                                                if has_next {
+                                                    step_next(current_page, flip_dir, flip_seq, left_idx, right_idx, page_count, is_spread);
+                                                } else if has_prev {
+                                                    step_prev(current_page, flip_dir, flip_seq, left_idx, is_spread);
+                                                }
+                                            },
                                             if let Some(url) = ctx.client.resolve_material_url(&pages[left_idx].url, pages[left_idx].storage_path.as_deref()) {
                                                 img {
                                                     src: "{url}",
                                                     alt: "{pages[left_idx].title}",
                                                     draggable: false,
-                                                    onclick: move |_| {
-                                                        if has_next {
-                                                            go_next();
-                                                        } else if has_prev {
-                                                            go_prev();
-                                                        }
-                                                    },
                                                 }
                                             }
                                             span { class: "flip-page-num", "{left_idx + 1} / {page_count}" }
@@ -655,6 +652,38 @@ pub fn Materials() -> Element {
             }
         }
     }
+}
+
+fn step_prev(
+    mut current_page: Signal<usize>,
+    mut flip_dir: Signal<&'static str>,
+    mut flip_seq: Signal<u64>,
+    left_idx: usize,
+    is_spread: bool,
+) {
+    if left_idx == 0 {
+        return;
+    }
+    current_page.set(prev_page_idx(left_idx, is_spread));
+    flip_dir.set("prev");
+    flip_seq.set(flip_seq() + 1);
+}
+
+fn step_next(
+    mut current_page: Signal<usize>,
+    mut flip_dir: Signal<&'static str>,
+    mut flip_seq: Signal<u64>,
+    left_idx: usize,
+    right_idx: Option<usize>,
+    count: usize,
+    is_spread: bool,
+) {
+    if count == 0 || right_idx.unwrap_or(left_idx) + 1 >= count {
+        return;
+    }
+    current_page.set(next_page_idx(left_idx, right_idx, count, is_spread));
+    flip_dir.set("next");
+    flip_seq.set(flip_seq() + 1);
 }
 
 fn spread_pair(idx: usize, count: usize, spread: bool) -> (usize, Option<usize>) {

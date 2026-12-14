@@ -51,7 +51,7 @@ Seluruh akun demo menggunakan password `password123`:
 
 | Bucket | Akses | Kegunaan |
 | --- | --- | --- |
-| `materials` | Public read, Pemda write | PDF panduan & gambar halaman flipbook (sudah terisi `lembar-balik.pdf`) |
+| `materials` | Public read, Pemda write | PDF panduan (`lembar-balik.pdf`) & 29 gambar halaman flipbook (`lembar-balik/page-01.webp` s.d. `page-29.webp`, `kind = 'page'`) |
 | `screening-photos` | Private (signed URL) | Foto dokumentasi pasien saat skrining |
 | `avatars` | Public read, own write | Foto profil pengguna |
 | `news-images` | Public read, owner/Pemda write | Gambar sampul artikel `news_posts` |

@@ -20,7 +20,7 @@ Aplikasi ini mengimplementasikan tampilan **"Glassmorphism Hijau Puskesmas"** se
 | **Verifikasi Pengguna** | Pemda | Daftar pengguna lintas peran, filter & pencarian, tombol aktivasi/nonaktifkan massal per peran, serta halaman edit penuh `UserDetail` (`nik`, `organization`, `supervisor_id`, `kelurahan_user_id`, `rt_code`, `rw_code`, `address`, `notes`, `is_active`) |
 | **Data Kader** | Kelurahan, Puskesmas | Daftar kader binaan, toggle aktif/nonaktif dengan sinkronisasi `supervisor_id`, halaman detail `KaderDetail` (statistik & riwayat skrining kader), dan ekspor Excel `.xlsx` kader |
 | **Berita & Testimoni** | Semua | Daftar berita (`NewsList`), detail pembaca (`NewsDetail`), buat/edit beserta unggah gambar sampul ke `news-images` (`NewsForm`), serta publikasi / tarik draft (Pemda untuk semua, Puskesmas untuk beritanya sendiri) |
-| **Materi Edukasi** | Semua (upload oleh Pemda) | Unduh dokumen panduan (`PDF`) dan penampil halaman flipbook (`materials` bucket) |
+| **Materi Edukasi** | Semua (upload oleh Pemda) | Viewer **Lembar Balik 3D** interaktif (mode 1/2 halaman, klik/swipe/panah keyboard, zoom `100%–200%`, layar penuh, thumbnail 29 halaman) + unduh/buka PDF (`materials` bucket) |
 | **Profil & Keamanan Akun** | Semua | Edit nama, instansi/organisasi, NIK, alamat, catatan, unggah avatar (`avatars` bucket), dan formulir **Ganti Password** |
 
 ---
@@ -30,11 +30,12 @@ Aplikasi ini mengimplementasikan tampilan **"Glassmorphism Hijau Puskesmas"** se
 | Path | Tujuan |
 | --- | --- |
 | `core/` (`situba-core`) | Klien Supabase Auth/PostgREST/RPC/Storage, model data, aturan skrining TB, dan generator `.xlsx` |
-| `app/` (`situba`) | Aplikasi UI Dioxus 0.7 desktop/mobile (semua layar di `app/src/ui/`) |
+| `app/` (`situba`) | Aplikasi UI Dioxus 0.7 desktop/mobile (`app/src/ui/`), aset ikon `app/assets/` & sumber daya launcher Android `app/android-res/` |
+| `scripts/` | Skrip otomasi build Android [`scripts/build-android.ps1`](scripts/build-android.ps1) (injeksi ikon SITUBA + split-ABI) |
 | `supabase/` | Migrasi SQL (`0001`–`0004`), seed data demo, dan panduan backend di [`supabase/README.md`](supabase/README.md) |
 | [`AGENTS.md`](AGENTS.md) | Panduan cepat AI chat baru + tabel wajib update dokumentasi `.md` |
 | [`MAP.md`](MAP.md) | Peta port, status setiap Wave, inventaris modul aktif, dan cakupan |
-| [`DECISIONS.md`](DECISIONS.md) | Catatan Keputusan Arsitektur (`ADR-001` s.d. `ADR-016`) |
+| [`DECISIONS.md`](DECISIONS.md) | Catatan Keputusan Arsitektur (`ADR-001` s.d. `ADR-017`) |
 | [`GLOSSARY.md`](GLOSSARY.md) | Padanan istilah domain Laravel ↔ Rust |
 | [`RULES.md`](RULES.md) | Aturan ketat pengembangan, git hygiene, RLS safety, dan verifikasi |
 | [`.gitignore`](.gitignore) | Pengecualian `target/`, artefak Android, rahasia/konfigurasi lokal, cache, dan ekspor sementara |
@@ -67,23 +68,14 @@ Membutuhkan target Rust Android 64-bit (`aarch64-linux-android`, `x86_64-linux-a
 
 > **Catatan arsitektur:** `manganis 0.7.10` pada Dioxus 0.7 hanya mendukung target Android 64-bit (`arm64-v8a` dan `x86_64`), dan profil `[profile.release]` di [`Cargo.toml`](Cargo.toml) telah dioptimalkan untuk ukuran (`opt-level = "z"`, `lto = "thin"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`).
 
-Jalankan dari direktori `d:\Coding\SItuba-rust\app` pada PowerShell:
+Jalankan dari root `d:\Coding\SItuba-rust` untuk otomatis membersihkan `jniLibs`, mem-build `--release`, menyuntikkan ikon launcher SITUBA (`app/android-res/`), dan mem-package APK:
 
 ```powershell
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
-$env:ANDROID_NDK_HOME = "$env:ANDROID_HOME\ndk\27.2.12479018"
-$env:NDK_HOME = $env:ANDROID_NDK_HOME
-$env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"
-$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:PATH"
+# Build & package APK arm64-v8a dengan ikon SITUBA
+powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target aarch64-linux-android
 
-# Split APK Release untuk perangkat HP Android (arm64-v8a)
-Remove-Item ..\target\dx\situba\release\android\app\app\src\main\jniLibs -Recurse -Force -ErrorAction SilentlyContinue
-dx bundle --android --release --package-types apk --no-default-features --features mobile --target aarch64-linux-android --out-dir ..\target\apk-splits\arm64-v8a
-
-# Split APK Release untuk emulator x86_64
-Remove-Item ..\target\dx\situba\release\android\app\app\src\main\jniLibs -Recurse -Force -ErrorAction SilentlyContinue
-dx bundle --android --release --package-types apk --no-default-features --features mobile --target x86_64-linux-android --out-dir ..\target\apk-splits\x86_64
+# Build & package APK x86_64 (emulator)
+powershell -ExecutionPolicy Bypass -File .\scripts\build-android.ps1 -Target x86_64-linux-android
 
 # Android App Bundle (.aab) untuk distribusi Google Play Store (perlu keystore signing rilis)
 dx bundle --android --release --package-types aab --no-default-features --features mobile

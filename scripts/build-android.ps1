@@ -40,9 +40,12 @@ if (-not (Test-Path $DxExe)) {
 
 $env:PATH = "$(Join-Path $env:USERPROFILE '.cargo\bin');$(Join-Path $env:JAVA_HOME 'bin');$(Join-Path $env:ANDROID_HOME 'platform-tools');$(Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin');$env:PATH"
 
-Write-Host "[1/4] Membersihkan jniLibs ABI sebelumnya..."
+Write-Host "[1/4] Membersihkan jniLibs & ikon lama sebelum dx bundle..."
 if (Test-Path $DxJniLibs) {
     Remove-Item -Path $DxJniLibs -Recurse -Force
+}
+if (Test-Path $DxAppRes) {
+    Get-ChildItem -Path $DxAppRes -Recurse -Include "ic_launcher.png","ic_launcher_foreground.png","ic_launcher_background.xml" -ErrorAction SilentlyContinue | Remove-Item -Force
 }
 
 Write-Host "[2/4] Menjalankan dx bundle release untuk target $Target ($Abi)..."
