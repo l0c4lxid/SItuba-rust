@@ -1,0 +1,431 @@
+use dioxus::prelude::*;
+use situba_core::auth::display_phone;
+use situba_core::{Role, BUCKET_AVATARS};
+use uuid::Uuid;
+
+use crate::state::AppContext;
+use crate::ui::components::{initials, today_chip_id};
+use crate::ui::dashboard::Dashboard;
+use crate::ui::icons::{situba_logo_src, Icon, UiIcon};
+use crate::ui::info::{MitraInfo, PuskesmasInfo};
+use crate::ui::management::{KaderList, KelurahanBinaanList, UserManagement};
+use crate::ui::materials::Materials;
+use crate::ui::profile::ProfileView;
+use crate::ui::screenings::{ScreeningDetail, ScreeningEdit, ScreeningForm, ScreeningList};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Dashboard,
+    Screenings,
+    NewScreening,
+    Detail(Uuid),
+    Edit(Uuid),
+    Kaders,
+    KelurahanBinaan,
+    Users,
+    Materials,
+    Puskesmas,
+    Mitra,
+    Profile,
+}
+
+#[component]
+pub fn Shell() -> Element {
+    let ctx = use_context::<AppContext>();
+    let screen = use_signal(|| Screen::Dashboard);
+    let mut sidebar_open = use_signal(|| false);
+    let mut profile_menu_open = use_signal(|| false);
+
+    let profile = ctx.profile.cloned();
+    let role = profile.as_ref().map(|p| p.role).unwrap_or(Role::Kader);
+    let notice = ctx.notice.cloned();
+    let (title, subtitle) = screen_info(screen(), role);
+
+    let notice_signal = ctx.notice;
+    let logout_ctx_side = ctx.clone();
+    let logout_ctx_menu = ctx.clone();
+
+    let navigate = move |target: Screen| {
+        let mut s = screen;
+        let mut sb = sidebar_open;
+        let mut pm = profile_menu_open;
+        s.set(target);
+        sb.set(false);
+        pm.set(false);
+    };
+
+    let profile_label = if role == Role::Pemda {
+        "Profil Pemda"
+    } else {
+        "Profil Saya"
+    };
+
+    let user_name = profile
+        .as_ref()
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "Pengguna".to_string());
+    let short_name: String = user_name
+        .split_whitespace()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let user_phone = profile
+        .as_ref()
+        .map(|p| display_phone(&p.phone))
+        .unwrap_or_default();
+    let avatar_url = profile
+        .as_ref()
+        .and_then(|p| p.avatar_path.as_deref())
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| ctx.client.public_object_url(BUCKET_AVATARS, p));
+
+    rsx! {
+        div { class: "app-shell",
+            if sidebar_open() {
+                div {
+                    class: "sidenav-backdrop is-open",
+                    onclick: move |_| sidebar_open.set(false),
+                }
+            }
+
+            aside {
+                class: if sidebar_open() { "glass-panel sidenav is-open" } else { "glass-panel sidenav" },
+                "aria-label": "Navigasi utama",
+
+                div { class: "sidenav-brand-wrap",
+                    button {
+                        class: "sidenav-brand",
+                        r#type: "button",
+                        onclick: move |_| navigate(Screen::Dashboard),
+                        div { class: "sidenav-logo-badge",
+                            img { src: "{situba_logo_src()}", alt: "Logo SITUBA" }
+                        }
+                        div {
+                            div { class: "sidenav-brand-title", "SITUBA" }
+                            div { class: "sidenav-brand-sub", "Dashboard" }
+                        }
+                    }
+                    button {
+                        class: "sidenav-close-btn",
+                        r#type: "button",
+                        "aria-label": "Tutup navigasi",
+                        onclick: move |_| sidebar_open.set(false),
+                        UiIcon { icon: Icon::Close, size: 18 }
+                    }
+                }
+
+                hr { class: "sidenav-sep" }
+
+                div { class: "sidenav-scroll",
+                    nav { class: "sidenav-list",
+                        NavItem {
+                            label: "Dashboard".to_string(),
+                            icon: Icon::Dashboard,
+                            active: matches!(screen(), Screen::Dashboard),
+                            onclick: move |_| navigate(Screen::Dashboard),
+                        }
+
+                        match role {
+                            Role::Kader => rsx! {
+                                NavItem {
+                                    label: "Mitra".to_string(),
+                                    icon: Icon::HandHeart,
+                                    active: matches!(screen(), Screen::Mitra),
+                                    onclick: move |_| navigate(Screen::Mitra),
+                                }
+                                NavItem {
+                                    label: "Skrining".to_string(),
+                                    icon: Icon::Stethoscope,
+                                    active: matches!(
+                                        screen(),
+                                        Screen::Screenings | Screen::NewScreening | Screen::Detail(_) | Screen::Edit(_)
+                                    ),
+                                    onclick: move |_| navigate(Screen::Screenings),
+                                }
+                            },
+                            Role::Puskesmas => rsx! {
+                                NavItem {
+                                    label: "Kelurahan Binaan".to_string(),
+                                    icon: Icon::Community,
+                                    active: matches!(screen(), Screen::KelurahanBinaan),
+                                    onclick: move |_| navigate(Screen::KelurahanBinaan),
+                                }
+                                NavItem {
+                                    label: "Data Kader".to_string(),
+                                    icon: Icon::Group,
+                                    active: matches!(screen(), Screen::Kaders),
+                                    onclick: move |_| navigate(Screen::Kaders),
+                                }
+                                NavItem {
+                                    label: "Skrining".to_string(),
+                                    icon: Icon::Stethoscope,
+                                    active: matches!(
+                                        screen(),
+                                        Screen::Screenings | Screen::Detail(_) | Screen::Edit(_)
+                                    ),
+                                    onclick: move |_| navigate(Screen::Screenings),
+                                }
+                            },
+                            Role::Kelurahan => rsx! {
+                                NavItem {
+                                    label: "Puskesmas Mitra".to_string(),
+                                    icon: Icon::Hospital,
+                                    active: matches!(screen(), Screen::Puskesmas),
+                                    onclick: move |_| navigate(Screen::Puskesmas),
+                                }
+                                NavItem {
+                                    label: "Data Kader".to_string(),
+                                    icon: Icon::Group,
+                                    active: matches!(screen(), Screen::Kaders),
+                                    onclick: move |_| navigate(Screen::Kaders),
+                                }
+                                NavItem {
+                                    label: "Skrining".to_string(),
+                                    icon: Icon::Stethoscope,
+                                    active: matches!(
+                                        screen(),
+                                        Screen::Screenings | Screen::Detail(_) | Screen::Edit(_)
+                                    ),
+                                    onclick: move |_| navigate(Screen::Screenings),
+                                }
+                            },
+                            Role::Pemda => rsx! {
+                                NavItem {
+                                    label: "Verifikasi Pengguna".to_string(),
+                                    icon: Icon::ShieldUser,
+                                    active: matches!(screen(), Screen::Users),
+                                    onclick: move |_| navigate(Screen::Users),
+                                }
+                                NavItem {
+                                    label: "Skrining".to_string(),
+                                    icon: Icon::Stethoscope,
+                                    active: matches!(
+                                        screen(),
+                                        Screen::Screenings | Screen::Detail(_) | Screen::Edit(_)
+                                    ),
+                                    onclick: move |_| navigate(Screen::Screenings),
+                                }
+                            },
+                        }
+
+                        NavItem {
+                            label: "Materi".to_string(),
+                            icon: Icon::BookOpen,
+                            active: matches!(screen(), Screen::Materials),
+                            onclick: move |_| navigate(Screen::Materials),
+                        }
+
+                        div { class: "sidenav-section-label", "Akun" }
+
+                        NavItem {
+                            label: profile_label.to_string(),
+                            icon: Icon::UserSettings,
+                            active: matches!(screen(), Screen::Profile),
+                            onclick: move |_| navigate(Screen::Profile),
+                        }
+
+                        button {
+                            class: "sidenav-link sidenav-logout",
+                            r#type: "button",
+                            onclick: move |_| {
+                                let ctx = logout_ctx_side.clone();
+                                spawn(async move {
+                                    if let Some(token) = ctx.token() {
+                                        let _ = ctx.client.sign_out(&token).await;
+                                    }
+                                    ctx.sign_out_local();
+                                });
+                            },
+                            span { class: "sidenav-icon",
+                                UiIcon { icon: Icon::Logout, size: 17 }
+                            }
+                            span { "Keluar" }
+                        }
+                    }
+                }
+            }
+
+            main { class: "main-wrap",
+                header { class: "glass-panel topbar-glass",
+                    div { class: "topbar-left",
+                        button {
+                            class: "topbar-menu-btn",
+                            r#type: "button",
+                            "aria-label": "Buka menu",
+                            onclick: move |_| sidebar_open.set(!sidebar_open()),
+                            UiIcon { icon: Icon::Menu, size: 20 }
+                        }
+                        div {
+                            h1 { class: "topbar-title", "{title}" }
+                            p { class: "topbar-sub", "{subtitle}" }
+                        }
+                    }
+
+                    div { class: "topbar-right",
+                        div { class: "date-chip",
+                            UiIcon { icon: Icon::Calendar, size: 15 }
+                            span { "{today_chip_id()}" }
+                        }
+
+                        if profile_menu_open() {
+                            div {
+                                class: "dropdown-backdrop",
+                                onclick: move |_| profile_menu_open.set(false),
+                            }
+                        }
+
+                        button {
+                            class: "profile-trigger",
+                            r#type: "button",
+                            "aria-expanded": if profile_menu_open() { "true" } else { "false" },
+                            onclick: move |_| profile_menu_open.set(!profile_menu_open()),
+                            if let Some(url) = avatar_url {
+                                img { class: "avatar-sm", src: "{url}", alt: "{user_name}" }
+                            } else {
+                                div { class: "avatar-sm", "{initials(&user_name)}" }
+                            }
+                            div { class: "profile-meta",
+                                span { class: "profile-name", "{short_name}" }
+                                span { class: "profile-role", "{role.label()}" }
+                            }
+                            UiIcon { icon: Icon::ChevronDown, size: 16 }
+                        }
+
+                        if profile_menu_open() {
+                            div { class: "profile-dropdown",
+                                div { class: "dropdown-head",
+                                    p { class: "dropdown-head-name", "{user_name}" }
+                                    p { class: "dropdown-head-sub", "{user_phone} · {role.label()}" }
+                                }
+                                div { class: "dropdown-body",
+                                    button {
+                                        class: "dropdown-item",
+                                        r#type: "button",
+                                        onclick: move |_| navigate(Screen::Profile),
+                                        UiIcon { icon: Icon::UserSettings, size: 17 }
+                                        span { "{profile_label}" }
+                                    }
+                                }
+                                div { class: "dropdown-foot",
+                                    button {
+                                        class: "dropdown-item dropdown-item-danger",
+                                        r#type: "button",
+                                        onclick: move |_| {
+                                            let ctx = logout_ctx_menu.clone();
+                                            spawn(async move {
+                                                if let Some(token) = ctx.token() {
+                                                    let _ = ctx.client.sign_out(&token).await;
+                                                }
+                                                ctx.sign_out_local();
+                                            });
+                                        },
+                                        UiIcon { icon: Icon::Logout, size: 17 }
+                                        span { "Keluar" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { class: "content-body",
+                    if let Some(message) = notice {
+                        div { class: "alert alert-ok",
+                            style: "justify-content:space-between;align-items:center;",
+                            div { style: "display:flex;align-items:center;gap:10px;",
+                                UiIcon { icon: Icon::CheckDouble, size: 18 }
+                                span { "{message}" }
+                            }
+                            button {
+                                class: "btn-link",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    let mut signal = notice_signal;
+                                    signal.set(None);
+                                },
+                                "Tutup"
+                            }
+                        }
+                    }
+
+                    match screen() {
+                        Screen::Dashboard => rsx! { Dashboard { nav: screen } },
+                        Screen::Screenings => rsx! { ScreeningList { nav: screen } },
+                        Screen::NewScreening => rsx! {
+                            ScreeningForm {
+                                nav: screen,
+                                existing: None,
+                            }
+                        },
+                        Screen::Detail(id) => rsx! {
+                            ScreeningDetail { key: "{id}", id, nav: screen }
+                        },
+                        Screen::Edit(id) => rsx! {
+                            ScreeningEdit { key: "edit-{id}", id, nav: screen }
+                        },
+                        Screen::Kaders => rsx! { KaderList {} },
+                        Screen::KelurahanBinaan => rsx! { KelurahanBinaanList {} },
+                        Screen::Users => rsx! { UserManagement {} },
+                        Screen::Materials => rsx! { Materials {} },
+                        Screen::Puskesmas => rsx! { PuskesmasInfo {} },
+                        Screen::Mitra => rsx! { MitraInfo {} },
+                        Screen::Profile => rsx! { ProfileView {} },
+                    }
+                }
+
+                footer { class: "soft-footer",
+                    "© 2026 SITUBA Dashboard. All rights reserved."
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn NavItem(
+    label: String,
+    icon: Icon,
+    active: bool,
+    onclick: EventHandler<MouseEvent>,
+) -> Element {
+    rsx! {
+        button {
+            class: if active { "sidenav-link active" } else { "sidenav-link" },
+            r#type: "button",
+            "aria-current": if active { "page" } else { "" },
+            onclick: move |e| onclick.call(e),
+            span { class: "sidenav-icon",
+                UiIcon { icon, size: 17 }
+            }
+            span { "{label}" }
+            if active {
+                span { class: "sidenav-dot" }
+            }
+        }
+    }
+}
+
+fn screen_info(screen: Screen, role: Role) -> (&'static str, &'static str) {
+    match screen {
+        Screen::Dashboard => match role {
+            Role::Kader => ("Dashboard", "Ringkasan Layanan SITUBA · Aktivitas Kader"),
+            Role::Puskesmas => ("Dashboard", "Pemantauan kader, kelurahan, dan skrining"),
+            Role::Kelurahan => ("Dashboard", "Pemantauan wilayah kelurahan dan kader"),
+            Role::Pemda => ("Dashboard", "Pemantauan skrining dan pengguna lintas wilayah"),
+        },
+        Screen::Screenings => ("Skrining", "Cari, tinjau, dan ekspor catatan pasien"),
+        Screen::NewScreening => ("Skrining Baru", "Catat identitas dan jawaban skrining"),
+        Screen::Detail(_) => ("Detail Skrining", "Riwayat jawaban dan identitas pasien"),
+        Screen::Edit(_) => ("Ubah Skrining", "Perbarui data skrining pasien"),
+        Screen::Kaders => ("Data Kader", "Pantau dan kelola status aktif kader binaan"),
+        Screen::KelurahanBinaan => ("Kelurahan Binaan", "Daftar kelurahan mitra puskesmas"),
+        Screen::Users => ("Verifikasi Pengguna", "Kelola status aktif pengguna sesuai wilayah"),
+        Screen::Materials => ("Materi Edukasi", "Buku panduan kader dan lembar balik TBC"),
+        Screen::Puskesmas => ("Puskesmas Mitra", "Puskesmas pembina wilayah Anda"),
+        Screen::Mitra => ("Mitra", "Puskesmas induk dan kelurahan mitra wilayah kerja"),
+        Screen::Profile => match role {
+            Role::Pemda => ("Profil Pemda", "Data akun dan keamanan akses Pemda"),
+            _ => ("Profil Saya", "Data akun dan wilayah kerja"),
+        },
+    }
+}
