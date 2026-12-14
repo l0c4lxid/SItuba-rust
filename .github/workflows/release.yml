@@ -357,6 +357,32 @@ jobs:
           fi
           cargo binstall -y dioxus-cli@0.7.12 || cargo install dioxus-cli --version 0.7.12 --locked
 
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'EOF'
+          allprojects {
+              buildscript {
+                  repositories.all { repo ->
+                      if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                          def u = repo.url.toString()
+                          if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                              repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                          }
+                      }
+                  }
+              }
+              repositories.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                          repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                  }
+              }
+          }
+          EOF
+
       - name: Build & sign Android APK
         env:
           ANDROID_VERSION_NAME: ${{ needs.prepare.outputs.version }}
