@@ -4418,12 +4418,15 @@ dependencies = [
  "chrono",
  "dioxus",
  "directories",
+ "jni 0.21.1",
+ "ndk-context",
  "open",
  "rfd 0.18.0",
  "serde",
  "serde_json",
  "situba-core",
  "uuid",
+ "webbrowser",
 ]
 
 [[package]]

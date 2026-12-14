@@ -46,29 +46,33 @@ pub fn Materials() -> Element {
 
     let choose_file = move |_| {
         form_error.set(None);
-        match pick_file(
-            "Pilih berkas materi (PDF atau gambar)",
-            "PDF & Gambar",
-            &["pdf", "png", "jpg", "jpeg", "webp"],
-        ) {
-            Ok(Some(file)) => {
-                if file.bytes.len() > MAX_MATERIAL_BYTES {
-                    form_error.set(Some("Ukuran berkas maksimal 50 MB.".into()));
-                    return;
+        spawn(async move {
+            match pick_file(
+                "Pilih berkas materi (PDF atau gambar)",
+                "PDF & Gambar",
+                &["pdf", "png", "jpg", "jpeg", "webp"],
+            )
+            .await
+            {
+                Ok(Some(file)) => {
+                    if file.bytes.len() > MAX_MATERIAL_BYTES {
+                        form_error.set(Some("Ukuran berkas maksimal 50 MB.".into()));
+                        return;
+                    }
+                    if title().trim().is_empty() {
+                        let stem = file
+                            .name
+                            .rsplit_once('.')
+                            .map(|(s, _)| s)
+                            .unwrap_or(&file.name);
+                        title.set(stem.to_string());
+                    }
+                    picked.set(Some(file));
                 }
-                if title().trim().is_empty() {
-                    let stem = file
-                        .name
-                        .rsplit_once('.')
-                        .map(|(s, _)| s)
-                        .unwrap_or(&file.name);
-                    title.set(stem.to_string());
-                }
-                picked.set(Some(file));
+                Ok(None) => {}
+                Err(err) => form_error.set(Some(err)),
             }
-            Ok(None) => {}
-            Err(err) => form_error.set(Some(err)),
-        }
+        });
     };
 
     let upload_client = ctx.client.clone();

@@ -13,7 +13,7 @@ Aturan perilaku & teknis yang harus selalu dijaga pada proyek `SItuba-rust`.
 - **Self-contained UI:** Jangan menambahkan link CDN eksternal (`fonts.googleapis.com`, `cdn.*`) atau raw HTML `<a href="/...">` relatif. Semua CSS, SVG ikon, dan logo sudah di-embed di binary `situba`.
 - **Anti-Rekursi RLS:** Kebijakan RLS pada `public.profiles` tidak boleh melakukan subquery langsung ke `public.profiles`; gunakan fungsi `SECURITY DEFINER` di schema `private`.
 - **Status Suspek TBC:** Selalu diturunkan di `situba_core::screening::is_suspect`; jangan menyimpan kolom status suspek terpisah di Postgres.
-- **Dioxus 0.7 Safety:** Clone `AppContext` sebelum masuk closure `use_resource`/`spawn`/`onclick`; gunakan `r#type`, `r#for`, `view_box`; ingat bahwa `components::pick_file` bersifat sinkron.
+- **Dioxus 0.7 Safety:** Clone `AppContext` sebelum masuk closure `use_resource`/`spawn`/`onclick`; gunakan `r#type`, `r#for`, `view_box`; ingat bahwa `components::pick_file` dan `components::request_gps_location` bersifat **`async`** (panggil di dalam `spawn`).
 
 ## 4. Verifikasi Wajib Sebelum Selesai (Windows PowerShell 5.1)
 - Setiap perubahan kode Rust harus diverifikasi dengan:

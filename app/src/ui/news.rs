@@ -455,19 +455,28 @@ fn NewsFormInner(existing: Option<NewsPost>, nav: Signal<Screen>) -> Element {
     let original_image_path = existing.as_ref().and_then(|p| p.image_path.clone());
 
     let pick_image = move |_| {
-        match pick_file("Pilih Gambar Sampul", "Gambar", &["png", "jpg", "jpeg", "webp"]) {
-            Ok(Some(file)) => {
-                if file.bytes.len() > MAX_NEWS_IMAGE_BYTES {
-                    error.set(Some("Ukuran gambar maksimal 5 MB.".into()));
-                    return;
+        error.set(None);
+        spawn(async move {
+            match pick_file(
+                "Pilih Gambar Sampul",
+                "Gambar",
+                &["png", "jpg", "jpeg", "webp"],
+            )
+            .await
+            {
+                Ok(Some(file)) => {
+                    if file.bytes.len() > MAX_NEWS_IMAGE_BYTES {
+                        error.set(Some("Ukuran gambar maksimal 5 MB.".into()));
+                        return;
+                    }
+                    error.set(None);
+                    remove_existing_image.set(false);
+                    pending_image.set(Some(file));
                 }
-                error.set(None);
-                remove_existing_image.set(false);
-                pending_image.set(Some(file));
+                Ok(None) => {}
+                Err(e) => error.set(Some(e)),
             }
-            Ok(None) => {}
-            Err(e) => error.set(Some(e)),
-        }
+        });
     };
 
     let clear_image = move |_| {

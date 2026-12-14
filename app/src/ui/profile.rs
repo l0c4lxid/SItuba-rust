@@ -47,38 +47,45 @@ pub fn ProfileView() -> Element {
             return;
         }
         error.set(None);
-        let file = match pick_file(
-            "Pilih foto profil (PNG/JPG/WEBP)",
-            "Gambar",
-            &["png", "jpg", "jpeg", "webp"],
-        ) {
-            Ok(Some(f)) => f,
-            Ok(None) => return,
-            Err(err) => {
-                error.set(Some(err));
-                return;
-            }
-        };
-        if file.bytes.len() > MAX_AVATAR_BYTES {
-            error.set(Some("Ukuran foto profil maksimal 5 MB.".into()));
-            return;
-        }
-
-        let ext = file
-            .name
-            .rsplit('.')
-            .next()
-            .map(|s| s.to_ascii_lowercase())
-            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp"))
-            .unwrap_or_else(|| "jpg".to_string());
-        let new_path = format!("{avatar_id}/avatar-{}.{ext}", Uuid::new_v4());
-
         uploading_avatar.set(true);
         let client = avatar_ctx.client.clone();
         let token = avatar_ctx.token().unwrap_or_default();
         let prev = old_avatar_path.clone();
-        let ctx = avatar_ctx.clone();
+        let ctx_done = avatar_ctx.clone();
         spawn(async move {
+            let file = match pick_file(
+                "Pilih foto profil (PNG/JPG/WEBP)",
+                "Gambar",
+                &["png", "jpg", "jpeg", "webp"],
+            )
+            .await
+            {
+                Ok(Some(f)) => f,
+                Ok(None) => {
+                    uploading_avatar.set(false);
+                    return;
+                }
+                Err(err) => {
+                    error.set(Some(err));
+                    uploading_avatar.set(false);
+                    return;
+                }
+            };
+            if file.bytes.len() > MAX_AVATAR_BYTES {
+                error.set(Some("Ukuran foto profil maksimal 5 MB.".into()));
+                uploading_avatar.set(false);
+                return;
+            }
+
+            let ext = file
+                .name
+                .rsplit('.')
+                .next()
+                .map(|s| s.to_ascii_lowercase())
+                .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp"))
+                .unwrap_or_else(|| "jpg".to_string());
+            let new_path = format!("{avatar_id}/avatar-{}.{ext}", Uuid::new_v4());
+
             match client
                 .upload_object(&token, BUCKET_AVATARS, &new_path, file.bytes, &file.mime, true)
                 .await
@@ -90,8 +97,8 @@ pub fn ProfileView() -> Element {
                             if let Some(old_path) = prev.filter(|p| !p.trim().is_empty() && p != &stored_path) {
                                 let _ = client.delete_object(&token, BUCKET_AVATARS, &old_path).await;
                             }
-                            ctx.set_profile(updated);
-                            ctx.notify("Foto profil berhasil diperbarui.");
+                            ctx_done.set_profile(updated);
+                            ctx_done.notify("Foto profil berhasil diperbarui.");
                         }
                         Err(err) => {
                             let _ = client.delete_object(&token, BUCKET_AVATARS, &stored_path).await;

@@ -31,9 +31,10 @@ Dokumen ini disiapkan agar sesi AI / chat baru langsung memahami kondisi terkini
   - **Berita & Testimoni:** `NewsList`, `NewsForm`, `NewsDetail` dengan tabel `public.news_posts`, bucket `news-images`, serta alur `Publikasikan` / `Tarik Draft` (Pemda untuk semua berita; Puskesmas untuk beritanya sendiri).
   - **Registrasi Mandiri & Profil:** Layar `Register` (Pemilih peran `Kader` / `Puskesmas` / `Kelurahan`, RPC `registration_options()`, akun baru default `is_active = false`) + `ProfileView` edit `organization` & `nik` + formulir **Ganti Password** (`PUT /auth/v1/user`).
   - **Dashboard Analitik:** `Kelurahan` mendapat banner pengingat bila belum bermitra, **Top Kader Skrining**, dan **Persebaran per RW / RT** (dropdown RW); `Pemda` mendapat **Persebaran per Kelurahan** (fallback ke `MonthlyLineChart` bila kosong).
-- **Wave 3 (Android Build & Native Plugins):**
-  - **APK Build Pipeline (`done`):** Target `aarch64-linux-android` + `x86_64-linux-android`, `app/Dioxus.toml` (`id.go.situba.app`), dan build via `dx` CLI v0.7.12 (`dx bundle --android --package-types apk --no-default-features --features mobile --target aarch64-linux-android`) telah berhasil menghasilkan `target\dx\situba\debug\android\app\app\build\outputs\apk\debug\app-debug.apk`.
-  - **Native Android Plugins (`open`):** Pemilih file Android (`pick_file`), pembuka tautan eksternal (`open_url` / Android Intent), Share Sheet untuk ekspor `.xlsx` dari sandbox, serta plugin GPS perangkat (`ACCESS_FINE_LOCATION`) masih menjadi tindak lanjut Wave 3.
+- **Wave 3 (Android Build & Native Integration):**
+  - **APK Build Pipeline & Split-ABI Release (`done`):** Target 64-bit `aarch64-linux-android` (`arm64-v8a`, ~9,76 MB `--release`) + `x86_64-linux-android` (~13,61 MB `--release`), `app/Dioxus.toml` (`id.go.situba.app`, `compile_sdk = 35`, `target_sdk = 35`, izin lokasi & kamera, `assets/icon.png`), serta `[profile.release]` (`opt-level = "z"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`) dengan `dx` CLI v0.7.12. Catatan: `manganis 0.7.10` hanya mendukung target Android 64-bit (32-bit `armv7-linux-androideabi` ditolak saat kompilasi).
+  - **Native Android Bridges (`done`):** `app/src/android_bridge.rs` + `components.rs` menyediakan sandbox persistence (`Context.getFilesDir()`), pembuka tautan eksternal (`webbrowser::open` / `Intent.ACTION_VIEW`), penyimpanan `.xlsx` ke `MediaStore.Downloads` (`Download/SITUBA`) + Share Sheet chooser, WebView detached `<input type="file">` untuk `pick_file` asinkron, serta tombol **"Ambil Lokasi GPS"** lewat `navigator.geolocation`.
+  - **Release Signing & Device QA (`open`):** Penandatanganan keystore produksi (`[android.signing]` untuk `.apk`/`.aab` Play Store) dan pengujian langsung di perangkat Android fisik masih diperlukan sebelum publikasi toko aplikasi.
 
 ---
 
@@ -47,7 +48,7 @@ Dokumen ini disiapkan agar sesi AI / chat baru langsung memahami kondisi terkini
   - `export.rs`: `export_workbook`, `export_workbook_with_kaders`, `export_kaders_workbook` (XLSX client-side).
   - `error.rs`: `Error` & pesan ramah pengguna.
 - **`app/src/` (`situba` Dioxus 0.7 desktop/mobile UI)**:
-  - `main.rs`, `config.rs`, `state.rs`: entry point, resolusi konfigurasi (env → `config.json` → compiled default), `AppContext` & session cache.
+  - `main.rs`, `config.rs`, `state.rs`, `android_bridge.rs`: entry point, resolusi konfigurasi (env → `config.json` → compiled default), JNI helper Android (`filesDir`, `MediaStore.Downloads` Share Sheet, `webbrowser`), `AppContext` & session cache.
   - `ui/mod.rs`, `setup.rs`, `login.rs`, `register.rs`, `shell.rs`: autentikasi, pendaftaran, dan router `Screen` dalam `Shell`.
   - `ui/dashboard.rs`: KPI cards, grafik SVG & horizontal stacked bars per peran.
   - `ui/screenings.rs`: daftar skrining, pencarian, paging, form WNI/WNA, upload foto, input GPS, detail & edit.
@@ -81,6 +82,6 @@ cargo build --manifest-path "d:\Coding\SItuba-rust\Cargo.toml" -p situba; if ($L
 3. **RLS Anti-Rekursi:** Jangan menulis subquery langsung ke `public.profiles` di dalam policy `public.profiles` — gunakan fungsi `SECURITY DEFINER` di schema `private` (`private.is_pemda()`, `private.is_puskesmas_kelurahan()`, `private.user_supervisor_id()`, dll.).
 4. **Dioxus 0.7 UI Rules:**
    - Clone `AppContext` (`let ctx_res = ctx.clone();`) sebelum masuk ke closure `use_resource`, `spawn`, atau `onclick`.
-   - `pick_file` di `app/src/ui/components.rs` bersifat **sinkron** (`Result<Option<PickedFile>, String>`), bukan `async`.
+   - `pick_file` di `app/src/ui/components.rs` bersifat **`async`** (`Result<Option<PickedFile>, String>`) — di desktop memakai `rfd`, di Android memakai WebView `<input type="file">` terlepas + base64; panggil dari dalam `spawn(async move { ... })`.
    - Gunakan atribut `r#type`, `r#for`, dan `view_box` pada elemen RSX.
    - Jangan gunakan `asset!()` macro (aset logo sudah di-embed via `include_bytes!` di `icons.rs`), jangan menyisipkan CDN eksternal, dan jangan memakai raw `<a href="/...">`.

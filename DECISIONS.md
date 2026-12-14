@@ -234,3 +234,29 @@ inside the `situba` crate, and resolve Storage/external URLs strictly via `Supab
 
 Consequences: Zero CDN runtime dependencies, predictable styling offline/online, and no raw
 relative `<a href="/...">` paths.
+
+## ADR-017: Android native bridges, WebView Geolocation/file picker, and 64-bit split release APKs
+
+Status: accepted (2026-12-14)
+
+Context: Android builds require app-sandbox paths for config/session persistence, file upload
+(`screening-photos`, `avatars`, `news-images`, `materials`), opening external maps/PDF URLs,
+saving/sharing `.xlsx` exports cleanly on Android 10+ (scoped storage), GPS capture, and smaller
+release binaries suitable for distribution. Additionally, `manganis 0.7.10` in Dioxus 0.7
+enforces 64-bit Android targets only.
+
+Decision:
+- Implement `app/src/android_bridge.rs` using `jni` + `ndk-context` + `webbrowser` for
+  `Context.getFilesDir()`, `Intent.ACTION_VIEW`, and `MediaStore.Downloads` (`Download/SITUBA`)
+  with Share Sheet chooser fallback on older APIs.
+- Make `components::pick_file` async across platforms (`rfd` on desktop; detached WebView
+  `<input type="file">` with base64 transfer on Android so `RustWebChromeClient` opens the
+  native chooser) and add `request_gps_location()` via `navigator.geolocation`.
+- Configure `app/Dioxus.toml` (`compile_sdk = 35`, `target_sdk = 35`, fine location + camera
+  permissions, `assets/icon.png`) and `[profile.release]` (`opt-level = "z"`, `lto = "thin"`,
+  `codegen-units = 1`, `panic = "abort"`, `strip = true`), building split APKs for 64-bit ABIs
+  (`aarch64-linux-android` and `x86_64-linux-android`).
+
+Consequences: Full feature parity on Android without custom Kotlin plugin forks, release APK size
+drops from ~94 MB (debug) to ~9.8 MB (`arm64-v8a`), and 32-bit `armeabi-v7a` stays unsupported
+until upstream Dioxus drops the 64-bit-only check in `manganis`.

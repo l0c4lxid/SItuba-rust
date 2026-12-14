@@ -61,9 +61,11 @@ cargo build -p situba
 cargo run -p situba
 ```
 
-### Build Android APK (`dx` CLI)
+### Build Android APK / AAB (`dx` CLI)
 
-Membutuhkan target Rust `aarch64-linux-android`, `dx` CLI (`dioxus-cli`), JDK 17, Android SDK (`platforms;android-35`, `build-tools;35.0.0`), dan Android NDK (`ndk;27.2.12479018`). Konfigurasi bundle berada di [`app/Dioxus.toml`](app/Dioxus.toml).
+Membutuhkan target Rust Android 64-bit (`aarch64-linux-android`, `x86_64-linux-android`), `dx` CLI v0.7.12 (`dioxus-cli`), JDK 17, Android SDK (`platforms;android-35`, `build-tools;35.0.0`), dan Android NDK (`ndk;27.2.12479018`). Konfigurasi bundle berada di [`app/Dioxus.toml`](app/Dioxus.toml) (`target_sdk = 35`, izin `location` & `camera`, serta ikon `assets/icon.png`).
+
+> **Catatan arsitektur:** `manganis 0.7.10` pada Dioxus 0.7 hanya mendukung target Android 64-bit (`arm64-v8a` dan `x86_64`), dan profil `[profile.release]` di [`Cargo.toml`](Cargo.toml) telah dioptimalkan untuk ukuran (`opt-level = "z"`, `lto = "thin"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`).
 
 Jalankan dari direktori `d:\Coding\SItuba-rust\app` pada PowerShell:
 
@@ -75,13 +77,24 @@ $env:NDK_HOME = $env:ANDROID_NDK_HOME
 $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:PATH"
 
-dx bundle --android --package-types apk --no-default-features --features mobile --target aarch64-linux-android
+# Split APK Release untuk perangkat HP Android (arm64-v8a, ~9,8 MB)
+dx bundle --android --release --package-types apk --no-default-features --features mobile --target aarch64-linux-android --out-dir ..\target\apk-splits\arm64-v8a
+
+# Split APK Release untuk emulator x86_64 (~13,6 MB)
+dx bundle --android --release --package-types apk --no-default-features --features mobile --target x86_64-linux-android --out-dir ..\target\apk-splits\x86_64
+
+# Android App Bundle (.aab) untuk distribusi Google Play Store (perlu keystore signing rilis)
+dx bundle --android --release --package-types aab --no-default-features --features mobile
 ```
 
-Hasil build APK tersedia di:
-`target\dx\situba\debug\android\app\app\build\outputs\apk\debug\app-debug.apk`
+Kemampuan native Android yang sudah terpasang (`app/src/android_bridge.rs` & `components.rs`):
+- Penyimpanan `config.json` & `session.json` di sandbox internal aplikasi (`Context.getFilesDir()`).
+- Pemilih berkas gambar/PDF lewat native Android WebView chooser.
+- Pembuka tautan eksternal (Google Maps, materi PDF) melalui Android Intent (`webbrowser`).
+- Ekspor `.xlsx` langsung ke `Download/SITUBA` (`MediaStore.Downloads` API 29+) dan Share Sheet chooser.
+- Tombol **"Ambil Lokasi GPS"** pada formulir skrining via `navigator.geolocation`.
 
-> **Catatan Android (Wave 3):** APK sudah dapat dikompilasi dan dipasang, namun beberapa fitur khusus perangkat seperti `pick_file`, `open_url`, Share Sheet ekspor `.xlsx`, dan pembacaan GPS perangkat otomatis masih berupa placeholder (`open`).
+> **Siap Rilis Play Store:** Sebelum unggah ke Play Store, tambahkan `[android.signing]` (`jks_file`, `jks_password`, `key_alias`, `key_password`) di `app/Dioxus.toml` (jangan pernah commit `.jks`/password ke git) dan lakukan QA di perangkat Android fisik.
 
 ---
 

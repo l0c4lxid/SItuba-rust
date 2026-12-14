@@ -1,6 +1,6 @@
-use dioxus::prelude::*;
-
 use chrono::{DateTime, Datelike, Local, NaiveDate, Utc, Weekday};
+use dioxus::prelude::*;
+use serde::Deserialize;
 use situba_core::client::normalize_external_url;
 
 use crate::ui::icons::{Icon, UiIcon};
@@ -175,11 +175,7 @@ pub fn save_export(default_name: &str, bytes: &[u8]) -> Result<String, String> {
     }
     #[cfg(target_os = "android")]
     {
-        let dir = crate::config::app_data_dir().unwrap_or_else(std::env::temp_dir);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(default_name);
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        Ok(path.display().to_string())
+        crate::android_bridge::save_and_share_xlsx(default_name, bytes)
     }
 }
 
@@ -191,8 +187,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
     #[cfg(target_os = "android")]
     {
-        let _ = clean;
-        Err("Membuka tautan eksternal belum didukung di Android.".to_string())
+        crate::android_bridge::open_external_url(&clean)
     }
 }
 
@@ -203,7 +198,7 @@ pub struct PickedFile {
     pub mime: String,
 }
 
-pub fn pick_file(
+pub async fn pick_file(
     title: &str,
     filter_name: &str,
     extensions: &[&str],
@@ -228,9 +223,272 @@ pub fn pick_file(
     }
     #[cfg(target_os = "android")]
     {
-        let _ = (title, filter_name, extensions);
-        Err("Pemilih berkas belum didukung di Android.".into())
+        let _ = (title, filter_name);
+        pick_file_webview(extensions).await
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct GpsEvalResult {
+    status: String,
+    lat: Option<f64>,
+    lng: Option<f64>,
+    message: Option<String>,
+}
+
+/// Requests a single high-accuracy GPS reading from WebView `navigator.geolocation`.
+pub async fn request_gps_location() -> Result<(f64, f64), String> {
+    let mut eval = dioxus::document::eval(
+        r#"
+        (function() {
+            if (!navigator.geolocation) {
+                dioxus.send({ status: "error", message: "Perangkat atau WebView tidak mendukung GPS Geolocation." });
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(
+                function(pos) {
+                    dioxus.send({
+                        status: "ok",
+                        lat: pos.coords.latitude,
+                        lng: pos.coords.longitude
+                    });
+                },
+                function(err) {
+                    var msg = "Gagal mengambil koordinat GPS.";
+                    if (err && err.code === 1) {
+                        msg = "Izin akses lokasi GPS ditolak. Izinkan akses lokasi di pengaturan aplikasi.";
+                    } else if (err && err.code === 2) {
+                        msg = "Sinyal lokasi GPS tidak tersedia. Pastikan GPS perangkat aktif.";
+                    } else if (err && err.code === 3) {
+                        msg = "Waktu permintaan GPS habis. Coba lagi di area terbuka.";
+                    }
+                    dioxus.send({ status: "error", message: msg });
+                },
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+            );
+        })();
+        "#,
+    );
+
+    let res: GpsEvalResult = eval
+        .recv()
+        .await
+        .map_err(|e| format!("Gagal berkomunikasi dengan layanan lokasi: {e}"))?;
+
+    if res.status == "ok" {
+        match (res.lat, res.lng) {
+            (Some(lat), Some(lng)) if lat.is_finite() && lng.is_finite() => Ok((lat, lng)),
+            _ => Err("Koordinat GPS tidak valid.".to_string()),
+        }
+    } else {
+        Err(res
+            .message
+            .unwrap_or_else(|| "Gagal mengambil koordinat GPS.".to_string()))
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn accept_for_extensions(extensions: &[&str]) -> String {
+    let lower: Vec<String> = extensions
+        .iter()
+        .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if lower.is_empty() {
+        return "*/*".to_string();
+    }
+    let has_pdf = lower.iter().any(|e| e == "pdf");
+    let only_images = lower
+        .iter()
+        .all(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"));
+    if only_images {
+        "image/*".to_string()
+    } else if has_pdf && lower.iter().any(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp")) {
+        ".pdf,application/pdf,image/*".to_string()
+    } else if has_pdf && lower.len() == 1 {
+        ".pdf,application/pdf".to_string()
+    } else {
+        lower
+            .iter()
+            .map(|e| format!(".{e}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+#[cfg(target_os = "android")]
+#[derive(Debug, Deserialize)]
+struct PickEvalResult {
+    status: String,
+    name: Option<String>,
+    mime: Option<String>,
+    base64: Option<String>,
+    message: Option<String>,
+}
+
+#[cfg(target_os = "android")]
+async fn pick_file_webview(extensions: &[&str]) -> Result<Option<PickedFile>, String> {
+    let accept_json = serde_json::to_string(&accept_for_extensions(extensions))
+        .unwrap_or_else(|_| "\"*/*\"".to_string());
+    let script = format!(
+        r#"
+        (function() {{
+            var accept = {accept_json};
+            var input = document.createElement("input");
+            input.type = "file";
+            input.accept = accept;
+            input.style.position = "fixed";
+            input.style.left = "-9999px";
+            input.style.top = "-9999px";
+            input.style.opacity = "0";
+            document.body.appendChild(input);
+
+            var settled = false;
+            var picked = false;
+            function cleanup() {{
+                window.removeEventListener("focus", onFocus);
+                if (input.parentNode) {{
+                    input.parentNode.removeChild(input);
+                }}
+            }}
+            function finish(payload) {{
+                if (settled) return;
+                settled = true;
+                cleanup();
+                dioxus.send(payload);
+            }}
+            function onFocus() {{
+                setTimeout(function() {{
+                    if (!picked && !settled) {{
+                        finish({{ status: "cancel" }});
+                    }}
+                }}, 700);
+            }}
+
+            input.addEventListener("cancel", function() {{
+                finish({{ status: "cancel" }});
+            }});
+            input.addEventListener("change", async function() {{
+                picked = true;
+                try {{
+                    var file = input.files && input.files[0];
+                    if (!file) {{
+                        finish({{ status: "cancel" }});
+                        return;
+                    }}
+                    if (file.size > 52428800) {{
+                        finish({{ status: "error", message: "Ukuran berkas maksimal 50 MB." }});
+                        return;
+                    }}
+                    var buf = await file.arrayBuffer();
+                    var bytes = new Uint8Array(buf);
+                    var chunks = [];
+                    var chunkSize = 0x8000;
+                    for (var i = 0; i < bytes.length; i += chunkSize) {{
+                        chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+                    }}
+                    var b64 = btoa(chunks.join(""));
+                    finish({{
+                        status: "ok",
+                        name: file.name || "file",
+                        mime: file.type || "",
+                        base64: b64
+                    }});
+                }} catch (e) {{
+                    finish({{ status: "error", message: "Gagal membaca berkas yang dipilih." }});
+                }}
+            }});
+
+            window.addEventListener("focus", onFocus);
+            input.click();
+        }})();
+        "#
+    );
+
+    let mut eval = dioxus::document::eval(&script);
+    let res: PickEvalResult = eval
+        .recv()
+        .await
+        .map_err(|e| format!("Gagal membuka pemilih berkas Android: {e}"))?;
+
+    match res.status.as_str() {
+        "cancel" => Ok(None),
+        "ok" => {
+            let name = res
+                .name
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "file".to_string());
+            let b64 = res
+                .base64
+                .ok_or_else(|| "Data berkas kosong.".to_string())?;
+            let bytes = decode_base64(&b64)?;
+            let mime = res
+                .mime
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| guess_mime(&name).to_string());
+            Ok(Some(PickedFile { name, bytes, mime }))
+        }
+        _ => Err(res
+            .message
+            .unwrap_or_else(|| "Gagal memilih berkas.".to_string())),
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+
+    let cleaned: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if cleaned.is_empty() {
+        return Ok(Vec::new());
+    }
+    if cleaned.len() % 4 != 0 {
+        return Err("Data berkas base64 tidak valid.".to_string());
+    }
+
+    let mut out = Vec::with_capacity((cleaned.len() / 4) * 3);
+    for (idx, chunk) in cleaned.chunks_exact(4).enumerate() {
+        let is_last = (idx + 1) * 4 == cleaned.len();
+        let a = val(chunk[0]).ok_or_else(|| "Karakter base64 tidak valid.".to_string())?;
+        let b = val(chunk[1]).ok_or_else(|| "Karakter base64 tidak valid.".to_string())?;
+        let c_pad = chunk[2] == b'=';
+        let d_pad = chunk[3] == b'=';
+        if (c_pad && !d_pad) || ((c_pad || d_pad) && !is_last) {
+            return Err("Padding base64 tidak valid.".to_string());
+        }
+        let c = if c_pad {
+            0
+        } else {
+            val(chunk[2]).ok_or_else(|| "Karakter base64 tidak valid.".to_string())?
+        };
+        let d = if d_pad {
+            0
+        } else {
+            val(chunk[3]).ok_or_else(|| "Karakter base64 tidak valid.".to_string())?
+        };
+
+        out.push((a << 2) | (b >> 4));
+        if !c_pad {
+            out.push((b << 4) | (c >> 2));
+        }
+        if !d_pad {
+            out.push((c << 6) | d);
+        }
+    }
+    Ok(out)
 }
 
 pub fn guess_mime(filename: &str) -> &'static str {
@@ -270,5 +528,33 @@ pub fn sanitize_filename(filename: &str) -> String {
         "file".to_string()
     } else {
         trimmed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{accept_for_extensions, decode_base64};
+
+    #[test]
+    fn base64_decodes_padded_and_binary() {
+        assert_eq!(decode_base64("").unwrap(), b"");
+        assert_eq!(decode_base64("SGVsbG8=").unwrap(), b"Hello");
+        assert_eq!(decode_base64("U0lUVUJB").unwrap(), b"SITUBA");
+        assert_eq!(decode_base64("/+8=").unwrap(), &[0xFF, 0xEF]);
+        assert!(decode_base64("abc").is_err());
+        assert!(decode_base64("SG=s").is_err());
+    }
+
+    #[test]
+    fn accept_maps_image_and_pdf_filters() {
+        assert_eq!(
+            accept_for_extensions(&["png", "jpg", "jpeg", "webp"]),
+            "image/*"
+        );
+        assert_eq!(
+            accept_for_extensions(&["pdf", "png", "jpg"]),
+            ".pdf,application/pdf,image/*"
+        );
+        assert_eq!(accept_for_extensions(&["pdf"]), ".pdf,application/pdf");
     }
 }

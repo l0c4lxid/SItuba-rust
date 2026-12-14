@@ -27,6 +27,7 @@ Lihat [`DECISIONS.md`](DECISIONS.md).
 | ADR-014 | Self-registration with inactive default, synthetic email auth, and in-app password change |
 | ADR-015 | In-app Berita & Testimoni module with Supabase Storage moderation |
 | ADR-016 | Self-contained Glassmorphism Hijau Puskesmas UI embedded in Rust |
+| ADR-017 | Android native bridges (WebView file picker, Geolocation, MediaStore Share Sheet, 64-bit split APK) |
 
 ---
 
@@ -77,16 +78,17 @@ Nilai status: `open`, `in progress`, `done`.
 
 | Unit | State | Catatan / Kebutuhan |
 | --- | --- | --- |
-| `app/Dioxus.toml` & Android APK build (`aarch64-linux-android`) | done | APK terkompilasi via `dx bundle --android --package-types apk --no-default-features --features mobile` (`app-debug.apk`); memakai JDK 17, SDK `android-35`, `build-tools;35.0.0`, NDK `27.2.12479018` |
-| Native Android file picker, external URL intent & `.xlsx` Share Sheet | open | Saat ini `pick_file` / `open_url` pada `target_os = "android"` masih placeholder di `app/src/ui/components.rs` |
-| Device GPS location plugin | open | Membutuhkan izin manifest `ACCESS_FINE_LOCATION` & bridge lokasi perangkat Android |
+| `app/Dioxus.toml`, ikon aplikasi & split-ABI `--release` build | done | Target `aarch64-linux-android` (~9,76 MB) & `x86_64-linux-android` (~13,61 MB), `target_sdk = 35`, `compile_sdk = 35`, profil ukuran `opt-level = "z"`, ikon `assets/icon.png` (`manganis 0.7.10` hanya mendukung 64-bit) |
+| Native Android file picker, external URL intent, sandbox & `.xlsx` Share Sheet | done | `app/src/android_bridge.rs` (`files_dir`, `open_external_url`, `save_and_share_xlsx` ke `Download/SITUBA` + Share chooser) + `pick_file` WebView async di `components.rs` |
+| Device GPS location capture | done | Izin `location` fine + `request_gps_location()` (`navigator.geolocation`) + tombol **"Ambil Lokasi GPS"** di `screenings.rs` |
+| Release keystore signing & QA perangkat fisik | open | Tambahkan `[android.signing]` (`.jks`) sebelum publikasi Play Store |
 
 ---
 
 ## Inventaris Modul Aktif
 
 - **`core/src/`**: `auth.rs`, `client.rs`, `error.rs`, `export.rs`, `lib.rs`, `models.rs`, `screening.rs`
-- **`app/src/`**: `main.rs`, `config.rs`, `state.rs`
+- **`app/src/`**: `main.rs`, `config.rs`, `state.rs`, `android_bridge.rs` (`cfg(target_os = "android")`)
 - **`app/src/ui/`**:
   - `mod.rs`, `setup.rs`, `login.rs`, `register.rs`, `shell.rs`
   - `dashboard.rs`, `screenings.rs`, `partnerships.rs`, `management.rs`

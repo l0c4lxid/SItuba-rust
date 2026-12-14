@@ -4,3 +4,13 @@ name = "SITUBA"
 [bundle]
 identifier = "id.go.situba.app"
 publisher = "SITUBA"
+icon = ["assets/icon.png"]
+
+[permissions]
+location = { precision = "fine", description = "Mengambil koordinat GPS lokasi skrining pasien TBC." }
+camera = { description = "Mengambil foto dokumentasi skrining dan profil pengguna." }
+
+[android]
+compile_sdk = 35
+target_sdk = 35
+icon = ["assets/icon.png"]

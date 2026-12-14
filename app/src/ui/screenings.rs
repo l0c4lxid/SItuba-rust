@@ -10,8 +10,8 @@ use uuid::Uuid;
 use crate::state::AppContext;
 use crate::ui::components::{
     fmt_date_id, fmt_date_short_id, fmt_datetime_id, fmt_time_wib, number_or_dash, open_url,
-    pick_file, sanitize_filename, save_export, text_or_dash, ErrorBox, Loading, PickedFile,
-    StatusBadge,
+    pick_file, request_gps_location, sanitize_filename, save_export, text_or_dash, ErrorBox,
+    Loading, PickedFile, StatusBadge,
 };
 use crate::ui::icons::{Icon, UiIcon};
 use crate::ui::shell::Screen;
@@ -861,6 +861,7 @@ pub fn ScreeningForm(nav: Signal<Screen>, existing: Option<Screening>) -> Elemen
     });
     let mut error = use_signal(|| None::<String>);
     let mut saving = use_signal(|| false);
+    let mut gps_busy = use_signal(|| false);
 
     let kelurahan_client = client.clone();
     let kelurahan_token = token.clone();
@@ -906,21 +907,25 @@ pub fn ScreeningForm(nav: Signal<Screen>, existing: Option<Screening>) -> Elemen
 
     let choose_photo = move |_| {
         error.set(None);
-        match pick_file(
-            "Pilih foto dokumentasi (PNG/JPG/WEBP)",
-            "Gambar",
-            &["png", "jpg", "jpeg", "webp"],
-        ) {
-            Ok(Some(file)) => {
-                if file.bytes.len() > MAX_SCREENING_PHOTO_BYTES {
-                    error.set(Some("Ukuran foto dokumentasi maksimal 10 MB.".into()));
-                    return;
+        spawn(async move {
+            match pick_file(
+                "Pilih foto dokumentasi (PNG/JPG/WEBP)",
+                "Gambar",
+                &["png", "jpg", "jpeg", "webp"],
+            )
+            .await
+            {
+                Ok(Some(file)) => {
+                    if file.bytes.len() > MAX_SCREENING_PHOTO_BYTES {
+                        error.set(Some("Ukuran foto dokumentasi maksimal 10 MB.".into()));
+                        return;
+                    }
+                    picked_photo.set(Some(file));
                 }
-                picked_photo.set(Some(file));
+                Ok(None) => {}
+                Err(err) => error.set(Some(err)),
             }
-            Ok(None) => {}
-            Err(err) => error.set(Some(err)),
-        }
+        });
     };
 
     let remove_photo = move |_| {
@@ -1257,9 +1262,40 @@ pub fn ScreeningForm(nav: Signal<Screen>, existing: Option<Screening>) -> Elemen
                     }
                 }
 
-                if let Some((lat, lng)) = valid_coords {
-                    div { class: "field span-12",
-                        div { class: "toolbar",
+                div { class: "field span-12",
+                    div { class: "toolbar",
+                        button {
+                            class: "btn btn-sm btn-secondary",
+                            r#type: "button",
+                            disabled: gps_busy(),
+                            onclick: move |_| {
+                                if gps_busy() {
+                                    return;
+                                }
+                                error.set(None);
+                                gps_busy.set(true);
+                                let mut notice_sig = notice;
+                                spawn(async move {
+                                    match request_gps_location().await {
+                                        Ok((lat, lng)) => {
+                                            latitude.set(format!("{lat:.6}"));
+                                            longitude.set(format!("{lng:.6}"));
+                                            notice_sig.set(Some(
+                                                "Koordinat GPS berhasil diambil.".to_string(),
+                                            ));
+                                        }
+                                        Err(err) => error.set(Some(err)),
+                                    }
+                                    gps_busy.set(false);
+                                });
+                            },
+                            UiIcon { icon: Icon::MapPin, size: 14 }
+                            span {
+                                if gps_busy() { "Mengambil GPS…" } else { "Ambil Lokasi GPS" }
+                            }
+                        }
+
+                        if let Some((lat, lng)) = valid_coords {
                             button {
                                 class: "btn btn-sm btn-outline-blue",
                                 r#type: "button",
@@ -1269,7 +1305,7 @@ pub fn ScreeningForm(nav: Signal<Screen>, existing: Option<Screening>) -> Elemen
                                         error.set(Some(err));
                                     }
                                 },
-                                UiIcon { icon: Icon::MapPin, size: 14 }
+                                UiIcon { icon: Icon::ExternalLink, size: 14 }
                                 span { "Lihat Koordinat di Google Maps" }
                             }
                         }

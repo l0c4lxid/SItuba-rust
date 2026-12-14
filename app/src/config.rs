@@ -3,6 +3,7 @@
 //! Order: environment variables win, then `config.json` in the OS config directory, then
 //! the compiled defaults below. Only the anon/publishable key is ever used by the app.
 
+#[cfg(not(target_os = "android"))]
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -85,18 +86,40 @@ pub fn save_config(url: &str, anon_key: &str) -> Result<PathBuf, String> {
 }
 
 pub fn config_path() -> Option<PathBuf> {
-    project_dirs().map(|dirs| dirs.config_dir().join("config.json"))
+    #[cfg(target_os = "android")]
+    {
+        return app_data_dir().map(|dir| dir.join("config.json"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        project_dirs().map(|dirs| dirs.config_dir().join("config.json"))
+    }
 }
 
 pub fn session_path() -> Option<PathBuf> {
-    project_dirs().map(|dirs| dirs.config_dir().join("session.json"))
+    #[cfg(target_os = "android")]
+    {
+        return app_data_dir().map(|dir| dir.join("session.json"));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        project_dirs().map(|dirs| dirs.config_dir().join("session.json"))
+    }
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn app_data_dir() -> Option<PathBuf> {
-    project_dirs().map(|dirs| dirs.data_dir().to_path_buf())
+    #[cfg(target_os = "android")]
+    {
+        return crate::android_bridge::files_dir().or_else(|| Some(std::env::temp_dir()));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        project_dirs().map(|dirs| dirs.data_dir().to_path_buf())
+    }
 }
 
+#[cfg(not(target_os = "android"))]
 fn project_dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("id", "SITUBA", "SITUBA")
 }
