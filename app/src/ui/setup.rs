@@ -9,6 +9,7 @@ use crate::ui::icons::{situba_logo_src, Icon, UiIcon};
 pub fn SetupScreen(config: Config) -> Element {
     let mut url = use_signal(|| config.url_or_default());
     let mut key = use_signal(String::new);
+    let mut show_key = use_signal(|| false);
     let mut status = use_signal(|| None::<String>);
 
     let save = move |_| {
@@ -52,11 +53,25 @@ pub fn SetupScreen(config: Config) -> Element {
                     }
                     div { class: "field",
                         label { "Anon / publishable key" }
-                        input {
-                            r#type: "password",
-                            value: "{key}",
-                            placeholder: "sb_publishable_…",
-                            oninput: move |e| key.set(e.value()),
+                        div { class: "input-icon-wrap",
+                            input {
+                                class: "input-has-trailing",
+                                r#type: if show_key() { "text" } else { "password" },
+                                value: "{key}",
+                                placeholder: "sb_publishable_…",
+                                oninput: move |e| key.set(e.value()),
+                            }
+                            button {
+                                r#type: "button",
+                                class: "input-trailing-btn",
+                                "aria-label": if show_key() { "Sembunyikan key" } else { "Tampilkan key" },
+                                onclick: move |_| show_key.set(!show_key()),
+                                if show_key() {
+                                    UiIcon { icon: Icon::EyeOff, size: 17 }
+                                } else {
+                                    UiIcon { icon: Icon::Eye, size: 17 }
+                                }
+                            }
                         }
                         span { class: "hint", "Hanya anon key. Jangan pernah menaruh service role key di aplikasi." }
                     }

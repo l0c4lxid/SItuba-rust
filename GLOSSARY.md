@@ -32,6 +32,8 @@ Istilah domain dari Laravel, artinya, serta nama simbolnya di Rust (`situba-core
 | Channel Update | Pilihan jalur rilis aplikasi (`stable` resmi / `beta` pratinjau) | `UpdateChannel` (`Stable`, `Beta`), `CHANNEL_BETA_TAG` (`channel-beta`) |
 | Manifest Rilis | Metadata versi terbaru, changelog, dan daftar artefak + SHA-256 per platform | `UpdateManifest`, `UpdateArtifact`, `UpdateInfo` (`situba_core::updater`) |
 | Popup Wajib Update | Modal pemblokir saat versi baru tersedia dengan unduhan & pasang in-app | `MandatoryUpdateModal` (`app/src/ui/update_modal.rs`), `apply_downloaded_update` |
+| SweetAlert CRUD | Modal notifikasi hasil tambah/edit/hapus & dialog konfirmasi hapus tanpa CDN | `SwalAlertModal`, `SwalConfirmModal`, `classify_notice` (`app/src/ui/swal.rs`) |
+| Pull-to-Refresh | Tarik layar ke bawah pada tampilan daftar/detail mobile untuk muat ulang data | `app/assets/situba-ptr.js`, `refresh_nonce` (`app/src/ui/shell.rs`) |
 
 ## Screening answer keys
 

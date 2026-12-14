@@ -8,6 +8,7 @@ use crate::ui::components::{
     open_url, pick_file, sanitize_filename, ErrorBox, Loading, PickedFile,
 };
 use crate::ui::icons::{Icon, UiIcon};
+use crate::ui::swal::SwalConfirmModal;
 
 const MAX_MATERIAL_BYTES: usize = 50 * 1024 * 1024;
 const FLIPBOOK_ENGINE_JS: &str = include_str!("../../assets/situba-flipbook.js");
@@ -41,6 +42,7 @@ pub fn Materials() -> Element {
     let mut form_error = use_signal(|| None::<String>);
     let mut uploading = use_signal(|| false);
     let mut deleting_id = use_signal(|| None::<Uuid>);
+    let mut confirm_delete = use_signal(|| None::<(Uuid, Option<String>, String)>);
 
     let mut current_page = use_signal(|| 0usize);
     let mut zoom_pct = use_signal(|| 100u32);
@@ -719,15 +721,20 @@ pub fn Materials() -> Element {
                                                         }
                                                         if is_pemda {
                                                             button {
-                                                                class: "btn btn-sm",
+                                                                class: "btn btn-sm btn-danger",
                                                                 r#type: "button",
                                                                 disabled: deleting_id() == Some(item.id),
                                                                 onclick: {
                                                                     let id = item.id;
                                                                     let sp = item.storage_path.clone();
                                                                     let t = item.title.clone();
-                                                                    let mut del = delete_item.clone();
-                                                                    move |_| del(id, sp.clone(), t.clone())
+                                                                    move |_| {
+                                                                        confirm_delete.set(Some((
+                                                                            id,
+                                                                            sp.clone(),
+                                                                            t.clone(),
+                                                                        )));
+                                                                    }
                                                                 },
                                                                 if deleting_id() == Some(item.id) { "Menghapus…" } else { "Hapus" }
                                                             }
@@ -742,6 +749,25 @@ pub fn Materials() -> Element {
                         }
                     }
                 }
+            }
+        }
+
+        if let Some((del_id, del_sp, del_title)) = confirm_delete() {
+            SwalConfirmModal {
+                title: "Hapus Materi Edukasi?".to_string(),
+                message: format!("Materi \"{del_title}\" akan dihapus secara permanen."),
+                confirm_label: "Ya, Hapus".to_string(),
+                busy: deleting_id().is_some(),
+                on_confirm: {
+                    let mut del = delete_item.clone();
+                    let sp = del_sp.clone();
+                    let t = del_title.clone();
+                    move |_| {
+                        confirm_delete.set(None);
+                        del(del_id, sp.clone(), t.clone());
+                    }
+                },
+                on_cancel: move |_| confirm_delete.set(None),
             }
         }
     }

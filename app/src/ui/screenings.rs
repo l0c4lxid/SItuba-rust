@@ -15,6 +15,7 @@ use crate::ui::components::{
 };
 use crate::ui::icons::{Icon, UiIcon};
 use crate::ui::shell::Screen;
+use crate::ui::swal::SwalConfirmModal;
 
 const MAX_SCREENING_PHOTO_BYTES: usize = 10 * 1024 * 1024;
 
@@ -250,21 +251,12 @@ pub fn ScreeningList(nav: Signal<Screen>) -> Element {
             }
 
             if pending_delete().is_some() {
-                div { class: "alert alert-error",
-                    style: "justify-content:space-between;align-items:center;flex-wrap:wrap;",
-                    div { style: "display:flex;align-items:center;gap:8px;",
-                        UiIcon { icon: Icon::Alert, size: 18 }
-                        span { "Hapus skrining ini? Tindakan tidak dapat dibatalkan." }
-                    }
-                    div { class: "toolbar",
-                        button { class: "btn btn-sm btn-danger", r#type: "button", onclick: confirm_delete, "Ya, hapus" }
-                        button {
-                            class: "btn btn-sm",
-                            r#type: "button",
-                            onclick: move |_| pending_delete.set(None),
-                            "Batal"
-                        }
-                    }
+                SwalConfirmModal {
+                    title: "Hapus Data Skrining?".to_string(),
+                    message: "Data skrining pasien yang dihapus tidak dapat dikembalikan.".to_string(),
+                    confirm_label: "Ya, Hapus".to_string(),
+                    on_confirm: confirm_delete,
+                    on_cancel: move |_| pending_delete.set(None),
                 }
             }
 
@@ -579,7 +571,10 @@ pub fn ScreeningDetail(id: Uuid, nav: Signal<Screen>) -> Element {
                     notice.set(Some("Skrining pasien telah dihapus.".into()));
                     nav.set(Screen::Screenings);
                 }
-                Err(error) => notice.set(Some(error.user_message())),
+                Err(error) => {
+                    confirm_del.set(false);
+                    notice.set(Some(error.user_message()));
+                }
             }
         });
     };
@@ -638,27 +633,16 @@ pub fn ScreeningDetail(id: Uuid, nav: Signal<Screen>) -> Element {
                         }
 
                         if confirm_del() {
-                            div { class: "alert alert-error",
-                                style: "justify-content:space-between;align-items:center;flex-wrap:wrap;",
-                                span { "Hapus data skrining \"{s.patient_name}\"? Tindakan tidak dapat dibatalkan." }
-                                div { class: "toolbar",
-                                    button {
-                                        class: "btn btn-sm btn-danger",
-                                        r#type: "button",
-                                        onclick: {
-                                            let del = delete_with_photo.clone();
-                                            let path = photo_for_delete.clone();
-                                            move |_| del(path.clone())
-                                        },
-                                        "Ya, hapus"
-                                    }
-                                    button {
-                                        class: "btn btn-sm",
-                                        r#type: "button",
-                                        onclick: move |_| confirm_del.set(false),
-                                        "Batal"
-                                    }
-                                }
+                            SwalConfirmModal {
+                                title: "Hapus Data Skrining?".to_string(),
+                                message: format!("Hapus data skrining \"{}\"? Tindakan ini tidak dapat dibatalkan.", s.patient_name),
+                                confirm_label: "Ya, Hapus".to_string(),
+                                on_confirm: {
+                                    let del = delete_with_photo.clone();
+                                    let path = photo_for_delete.clone();
+                                    move |_| del(path.clone())
+                                },
+                                on_cancel: move |_| confirm_del.set(false),
                             }
                         }
 

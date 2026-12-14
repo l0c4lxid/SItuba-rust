@@ -10,6 +10,7 @@ use crate::ui::components::{
 };
 use crate::ui::icons::{Icon, UiIcon};
 use crate::ui::shell::Screen;
+use crate::ui::swal::SwalConfirmModal;
 
 const MAX_NEWS_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 
@@ -46,7 +47,7 @@ pub fn NewsList(nav: Signal<Screen>) -> Element {
     let mut search = use_signal(String::new);
     let mut status_filter = use_signal(|| "all".to_string());
     let mut busy_id = use_signal(|| None::<Uuid>);
-    let mut confirm_delete = use_signal(|| None::<Uuid>);
+    let mut confirm_delete = use_signal(|| None::<(Uuid, Option<String>, String)>);
     let mut error_msg = use_signal(|| None::<String>);
 
     let ctx_res = ctx.clone();
@@ -213,7 +214,6 @@ pub fn NewsList(nav: Signal<Screen>) -> Element {
                             let can_pub = can_publish_post(role, my_id, post);
                             let can_mod = can_modify_post(role, my_id, post);
                             let is_busy = busy_id() == Some(post_id);
-                            let is_confirming_del = confirm_delete() == Some(post_id);
 
                             let thumb_url = post
                                 .image_path
@@ -229,9 +229,9 @@ pub fn NewsList(nav: Signal<Screen>) -> Element {
                             let ts_label = fmt_datetime_id(post.published_at.or(post.created_at));
                             let snippet = excerpt(&post.content, 170);
                             let img_path_for_del = post.image_path.clone();
+                            let title_for_del = post.title.clone();
 
                             let ctx_pub = ctx.clone();
-                            let ctx_del = ctx.clone();
 
                             rsx! {
                                 div { key: "{post_id}", class: "news-card",
@@ -336,48 +336,23 @@ pub fn NewsList(nav: Signal<Screen>) -> Element {
                                                 UiIcon { icon: Icon::Edit, size: 14 }
                                                 span { "Edit" }
                                             }
-                                            if is_confirming_del {
-                                                button {
-                                                    class: "btn btn-danger btn-sm",
-                                                    disabled: is_busy,
-                                                    onclick: move |_| {
-                                                        let client = ctx_del.client.clone();
-                                                        let token = ctx_del.token().unwrap_or_default();
-                                                        let ctx_done = ctx_del.clone();
-                                                        let img_opt = img_path_for_del.clone();
-                                                        busy_id.set(Some(post_id));
-                                                        error_msg.set(None);
-                                                        spawn(async move {
-                                                            match client.delete_news(&token, post_id).await {
-                                                                Ok(_) => {
-                                                                    if let Some(path) = img_opt {
-                                                                        let _ = client
-                                                                            .delete_object(&token, BUCKET_NEWS_IMAGES, &path)
-                                                                            .await;
-                                                                    }
-                                                                    ctx_done.notify("Berita dihapus.");
-                                                                    confirm_delete.set(None);
-                                                                    data_handle.restart();
-                                                                }
-                                                                Err(e) => error_msg.set(Some(e.user_message())),
-                                                            }
-                                                            busy_id.set(None);
-                                                        });
-                                                    },
-                                                    "Ya, Hapus"
-                                                }
-                                                button {
-                                                    class: "btn btn-ghost btn-sm",
-                                                    onclick: move |_| confirm_delete.set(None),
-                                                    "Batal"
-                                                }
-                                            } else {
-                                                button {
-                                                    class: "btn btn-danger btn-sm",
-                                                    onclick: move |_| confirm_delete.set(Some(post_id)),
-                                                    UiIcon { icon: Icon::Trash, size: 14 }
-                                                    span { "Hapus" }
-                                                }
+                                            button {
+                                                class: "btn btn-danger btn-sm",
+                                                r#type: "button",
+                                                disabled: is_busy,
+                                                onclick: {
+                                                    let img_opt = img_path_for_del.clone();
+                                                    let post_title = title_for_del.clone();
+                                                    move |_| {
+                                                        confirm_delete.set(Some((
+                                                            post_id,
+                                                            img_opt.clone(),
+                                                            post_title.clone(),
+                                                        )));
+                                                    }
+                                                },
+                                                UiIcon { icon: Icon::Trash, size: 14 }
+                                                span { "Hapus" }
                                             }
                                         }
                                     }
@@ -385,6 +360,48 @@ pub fn NewsList(nav: Signal<Screen>) -> Element {
                             }
                         }
                     }
+                }
+            }
+
+            if let Some((del_id, del_img, del_title)) = confirm_delete() {
+                SwalConfirmModal {
+                    title: "Hapus Berita?".to_string(),
+                    message: format!("Berita \"{del_title}\" akan dihapus secara permanen."),
+                    confirm_label: "Ya, Hapus".to_string(),
+                    busy: busy_id() == Some(del_id),
+                    on_confirm: {
+                        let ctx_del = ctx.clone();
+                        let img_opt = del_img.clone();
+                        let mut data_handle = data_handle;
+                        move |_| {
+                            let client = ctx_del.client.clone();
+                            let token = ctx_del.token().unwrap_or_default();
+                            let ctx_done = ctx_del.clone();
+                            let img_opt = img_opt.clone();
+                            busy_id.set(Some(del_id));
+                            error_msg.set(None);
+                            spawn(async move {
+                                match client.delete_news(&token, del_id).await {
+                                    Ok(_) => {
+                                        if let Some(path) = img_opt {
+                                            let _ = client
+                                                .delete_object(&token, BUCKET_NEWS_IMAGES, &path)
+                                                .await;
+                                        }
+                                        confirm_delete.set(None);
+                                        ctx_done.notify("Berita berhasil dihapus.");
+                                        data_handle.restart();
+                                    }
+                                    Err(e) => {
+                                        confirm_delete.set(None);
+                                        ctx_done.notify(e.user_message());
+                                    }
+                                }
+                                busy_id.set(None);
+                            });
+                        }
+                    },
+                    on_cancel: move |_| confirm_delete.set(None),
                 }
             }
         }
@@ -833,51 +850,52 @@ pub fn NewsDetail(id: Uuid, nav: Signal<Screen>) -> Element {
                         UiIcon { icon: Icon::Edit, size: 16 }
                         span { "Edit" }
                     }
-                    if confirm_delete() {
-                        button {
-                            class: "btn btn-danger",
-                            disabled: busy(),
-                            onclick: move |_| {
-                                let client = ctx_del.client.clone();
-                                let token = ctx_del.token().unwrap_or_default();
-                                let ctx_done = ctx_del.clone();
-                                let img_opt = img_path_for_del.clone();
-                                busy.set(true);
-                                error_msg.set(None);
-                                spawn(async move {
-                                    match client.delete_news(&token, id).await {
-                                        Ok(_) => {
-                                            if let Some(path) = img_opt {
-                                                let _ = client
-                                                    .delete_object(&token, BUCKET_NEWS_IMAGES, &path)
-                                                    .await;
-                                            }
-                                            ctx_done.notify("Berita dihapus.");
-                                            nav.set(Screen::News);
-                                        }
-                                        Err(e) => {
-                                            error_msg.set(Some(e.user_message()));
-                                            busy.set(false);
-                                        }
-                                    }
-                                });
-                            },
-                            "Ya, Hapus Berita"
-                        }
-                        button {
-                            class: "btn btn-ghost",
-                            onclick: move |_| confirm_delete.set(false),
-                            "Batal"
-                        }
-                    } else {
-                        button {
-                            class: "btn btn-danger",
-                            onclick: move |_| confirm_delete.set(true),
-                            UiIcon { icon: Icon::Trash, size: 16 }
-                            span { "Hapus" }
-                        }
+                    button {
+                        class: "btn btn-danger",
+                        r#type: "button",
+                        disabled: busy(),
+                        onclick: move |_| confirm_delete.set(true),
+                        UiIcon { icon: Icon::Trash, size: 16 }
+                        span { "Hapus" }
                     }
                 }
+            }
+        }
+
+        if confirm_delete() {
+            SwalConfirmModal {
+                title: "Hapus Berita?".to_string(),
+                message: format!("Berita \"{}\" akan dihapus secara permanen.", post.title),
+                confirm_label: "Ya, Hapus".to_string(),
+                busy: busy(),
+                on_confirm: move |_| {
+                    let client = ctx_del.client.clone();
+                    let token = ctx_del.token().unwrap_or_default();
+                    let ctx_done = ctx_del.clone();
+                    let img_opt = img_path_for_del.clone();
+                    busy.set(true);
+                    error_msg.set(None);
+                    spawn(async move {
+                        match client.delete_news(&token, id).await {
+                            Ok(_) => {
+                                if let Some(path) = img_opt {
+                                    let _ = client
+                                        .delete_object(&token, BUCKET_NEWS_IMAGES, &path)
+                                        .await;
+                                }
+                                confirm_delete.set(false);
+                                ctx_done.notify("Berita berhasil dihapus.");
+                                nav.set(Screen::News);
+                            }
+                            Err(e) => {
+                                confirm_delete.set(false);
+                                ctx_done.notify(e.user_message());
+                                busy.set(false);
+                            }
+                        }
+                    });
+                },
+                on_cancel: move |_| confirm_delete.set(false),
             }
         }
 

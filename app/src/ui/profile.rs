@@ -394,9 +394,10 @@ pub fn ProfileView() -> Element {
                             }
                             div { class: "field",
                                 label { r#for: "new-pw", "Password Baru" }
-                                div { class: "pw-wrap",
+                                div { class: "input-icon-wrap",
                                     input {
                                         id: "new-pw",
+                                        class: "input-has-trailing",
                                         r#type: if show_pw() { "text" } else { "password" },
                                         placeholder: "Minimal 6 karakter",
                                         value: "{new_password}",
@@ -404,17 +405,23 @@ pub fn ProfileView() -> Element {
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "pw-toggle",
+                                        class: "input-trailing-btn",
+                                        "aria-label": if show_pw() { "Sembunyikan password" } else { "Tampilkan password" },
                                         onclick: move |_| show_pw.set(!show_pw()),
-                                        if show_pw() { "Tutup" } else { "Lihat" }
+                                        if show_pw() {
+                                            UiIcon { icon: Icon::EyeOff, size: 17 }
+                                        } else {
+                                            UiIcon { icon: Icon::Eye, size: 17 }
+                                        }
                                     }
                                 }
                             }
                             div { class: "field",
                                 label { r#for: "confirm-pw", "Konfirmasi Password Baru" }
-                                div { class: "pw-wrap",
+                                div { class: "input-icon-wrap",
                                     input {
                                         id: "confirm-pw",
+                                        class: "input-has-trailing",
                                         r#type: if show_pw_confirm() { "text" } else { "password" },
                                         placeholder: "Ulangi password baru",
                                         value: "{confirm_password}",
@@ -422,9 +429,14 @@ pub fn ProfileView() -> Element {
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "pw-toggle",
+                                        class: "input-trailing-btn",
+                                        "aria-label": if show_pw_confirm() { "Sembunyikan password" } else { "Tampilkan password" },
                                         onclick: move |_| show_pw_confirm.set(!show_pw_confirm()),
-                                        if show_pw_confirm() { "Tutup" } else { "Lihat" }
+                                        if show_pw_confirm() {
+                                            UiIcon { icon: Icon::EyeOff, size: 17 }
+                                        } else {
+                                            UiIcon { icon: Icon::Eye, size: 17 }
+                                        }
                                     }
                                 }
                             }

@@ -43,6 +43,7 @@ html, body {
   padding: 0;
   min-height: 100%;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
   -webkit-tap-highlight-color: transparent;
   background-color: var(--glass-bg);
   background-image:
@@ -2271,5 +2272,139 @@ body.flipbook-fs-open .mobile-sheet-backdrop {
   .channel-switch { grid-template-columns: 1fr; }
   .update-modal-card { padding: 18px; }
   .update-platform-tag { margin-left: 0; width: 100%; }
+}
+
+/* --------------------------------------- Pull-to-Refresh & SweetAlert2 Modals */
+#situba-ptr-pill {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 9400;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  box-shadow: 0 10px 28px rgba(6, 78, 59, 0.18);
+  color: #065f46;
+  font-size: 12.5px;
+  font-weight: 700;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -64px);
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+#situba-ptr-pill.is-visible {
+  transition: none;
+}
+#situba-ptr-pill.is-refreshing {
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ptr-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #059669;
+}
+.ptr-icon.ptr-spinning {
+  animation: ptrSpin 0.8s linear infinite;
+}
+@keyframes ptrSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.swal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  background: rgba(15, 23, 42, 0.44);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: swalFadeIn 0.16s ease-out;
+}
+.swal-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 28px 24px 24px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.98);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(6, 78, 59, 0.24);
+  animation: swalPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes swalFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes swalPop {
+  from { opacity: 0; transform: scale(0.88) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.swal-icon-ring {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 16px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid transparent;
+}
+.swal-icon-ring.is-success {
+  background: #ecfdf5;
+  color: #059669;
+  border-color: #a7f3d0;
+}
+.swal-icon-ring.is-error {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+.swal-icon-ring.is-warning {
+  background: #fffbeb;
+  color: #d97706;
+  border-color: #fde68a;
+}
+.swal-icon-ring.is-info {
+  background: #eff6ff;
+  color: #0284c7;
+  border-color: #bae6fd;
+}
+.swal-title {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--glass-heading);
+}
+.swal-text {
+  margin: 0 0 22px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #4b5563;
+  word-break: break-word;
+}
+.swal-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.swal-actions .btn,
+.swal-actions .glass-button-cta {
+  min-width: 112px;
+  justify-content: center;
+}
+.swal-primary-btn {
+  min-width: 140px;
 }
 "#;

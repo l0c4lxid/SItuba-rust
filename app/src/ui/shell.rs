@@ -16,6 +16,9 @@ use crate::ui::news::{NewsDetail, NewsForm, NewsList};
 use crate::ui::partnerships::{KelurahanPuskesmasMitra, PartnershipEdit, PartnershipList};
 use crate::ui::profile::ProfileView;
 use crate::ui::screenings::{ScreeningDetail, ScreeningEdit, ScreeningForm, ScreeningList};
+use crate::ui::swal::SwalAlertModal;
+
+const PTR_JS: &str = include_str!("../../assets/situba-ptr.js");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -46,15 +49,49 @@ pub enum Screen {
 pub fn Shell() -> Element {
     let ctx = use_context::<AppContext>();
     let screen = use_signal(|| Screen::Dashboard);
+    let mut refresh_nonce = use_signal(|| 0u64);
     let mut sidebar_open = use_signal(|| false);
     let mut profile_menu_open = use_signal(|| false);
     let mut mobile_menu_open = use_signal(|| false);
 
     use_effect(move || {
-        let _ = screen();
-        spawn(async {
-            let _ = document::eval("window.scrollTo(0, 0);").await;
+        let cur = screen();
+        let disable_ptr = matches!(
+            cur,
+            Screen::NewScreening | Screen::Edit(_) | Screen::NewsCreate | Screen::NewsEdit(_)
+        );
+        spawn(async move {
+            let js = format!(
+                "window.scrollTo(0, 0); window.__situbaPtrDisabled = {};",
+                if disable_ptr { "true" } else { "false" }
+            );
+            let _ = document::eval(&js).await;
         });
+    });
+
+    let ptr_ctx = ctx.clone();
+    use_future(move || {
+        let ctx_inner = ptr_ctx.clone();
+        async move {
+            let mut eval = document::eval(PTR_JS);
+            while let Ok(msg) = eval.recv::<String>().await {
+                if msg == "refresh" {
+                    refresh_nonce.set(refresh_nonce().wrapping_add(1));
+                    if let (Some(token), Some(prof)) =
+                        (ctx_inner.token(), ctx_inner.profile.cloned())
+                    {
+                        if let Ok(Some(fresh)) = ctx_inner.client.profile(&token, prof.id).await {
+                            if fresh.is_active {
+                                ctx_inner.set_profile(fresh);
+                            }
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                    let _ = document::eval("window.__situbaPtrDone && window.__situbaPtrDone();")
+                        .await;
+                }
+            }
+        }
     });
 
     let profile = ctx.profile.cloned();
@@ -401,73 +438,66 @@ pub fn Shell() -> Element {
                 }
 
                 div { class: "content-body",
-                    if let Some(message) = notice {
-                        div { class: "alert alert-ok",
-                            style: "justify-content:space-between;align-items:center;",
-                            div { style: "display:flex;align-items:center;gap:10px;",
-                                UiIcon { icon: Icon::CheckDouble, size: 18 }
-                                span { "{message}" }
-                            }
-                            button {
-                                class: "btn-link",
-                                r#type: "button",
-                                onclick: move |_| {
-                                    let mut signal = notice_signal;
-                                    signal.set(None);
-                                },
-                                "Tutup"
-                            }
+                    div { key: "ptr-{refresh_nonce()}",
+                        match screen() {
+                            Screen::Dashboard => rsx! { Dashboard { nav: screen } },
+                            Screen::Screenings => rsx! { ScreeningList { nav: screen } },
+                            Screen::NewScreening => rsx! {
+                                ScreeningForm {
+                                    nav: screen,
+                                    existing: None,
+                                }
+                            },
+                            Screen::Detail(id) => rsx! {
+                                ScreeningDetail { key: "{id}", id, nav: screen }
+                            },
+                            Screen::Edit(id) => rsx! {
+                                ScreeningEdit { key: "edit-{id}", id, nav: screen }
+                            },
+                            Screen::Kaders => rsx! { KaderList { nav: screen } },
+                            Screen::KaderDetail(id) => rsx! {
+                                KaderDetail { key: "kader-{id}", kader_id: id, nav: screen }
+                            },
+                            Screen::KelurahanBinaan => rsx! { KelurahanBinaanList { nav: screen } },
+                            Screen::KelurahanDetail(id) => rsx! {
+                                KelurahanBinaanDetail { key: "kel-{id}", kelurahan_id: id, nav: screen }
+                            },
+                            Screen::Users => rsx! { UserManagement { nav: screen } },
+                            Screen::UserDetail(id) => rsx! {
+                                UserDetail { key: "user-{id}", user_id: id, nav: screen }
+                            },
+                            Screen::Partnerships => rsx! { PartnershipList { nav: screen } },
+                            Screen::PartnershipEdit(id) => rsx! {
+                                PartnershipEdit { key: "partner-{id}", kelurahan_id: id, nav: screen }
+                            },
+                            Screen::Materials => rsx! { Materials {} },
+                            Screen::News => rsx! { NewsList { nav: screen } },
+                            Screen::NewsCreate => rsx! { NewsForm { nav: screen, existing_id: None } },
+                            Screen::NewsEdit(id) => rsx! {
+                                NewsForm { key: "news-edit-{id}", nav: screen, existing_id: Some(id) }
+                            },
+                            Screen::NewsDetail(id) => rsx! {
+                                NewsDetail { key: "news-{id}", id, nav: screen }
+                            },
+                            Screen::Puskesmas => rsx! { KelurahanPuskesmasMitra {} },
+                            Screen::Mitra => rsx! { MitraInfo {} },
+                            Screen::Profile => rsx! { ProfileView {} },
                         }
-                    }
-
-                    match screen() {
-                        Screen::Dashboard => rsx! { Dashboard { nav: screen } },
-                        Screen::Screenings => rsx! { ScreeningList { nav: screen } },
-                        Screen::NewScreening => rsx! {
-                            ScreeningForm {
-                                nav: screen,
-                                existing: None,
-                            }
-                        },
-                        Screen::Detail(id) => rsx! {
-                            ScreeningDetail { key: "{id}", id, nav: screen }
-                        },
-                        Screen::Edit(id) => rsx! {
-                            ScreeningEdit { key: "edit-{id}", id, nav: screen }
-                        },
-                        Screen::Kaders => rsx! { KaderList { nav: screen } },
-                        Screen::KaderDetail(id) => rsx! {
-                            KaderDetail { key: "kader-{id}", kader_id: id, nav: screen }
-                        },
-                        Screen::KelurahanBinaan => rsx! { KelurahanBinaanList { nav: screen } },
-                        Screen::KelurahanDetail(id) => rsx! {
-                            KelurahanBinaanDetail { key: "kel-{id}", kelurahan_id: id, nav: screen }
-                        },
-                        Screen::Users => rsx! { UserManagement { nav: screen } },
-                        Screen::UserDetail(id) => rsx! {
-                            UserDetail { key: "user-{id}", user_id: id, nav: screen }
-                        },
-                        Screen::Partnerships => rsx! { PartnershipList { nav: screen } },
-                        Screen::PartnershipEdit(id) => rsx! {
-                            PartnershipEdit { key: "partner-{id}", kelurahan_id: id, nav: screen }
-                        },
-                        Screen::Materials => rsx! { Materials {} },
-                        Screen::News => rsx! { NewsList { nav: screen } },
-                        Screen::NewsCreate => rsx! { NewsForm { nav: screen, existing_id: None } },
-                        Screen::NewsEdit(id) => rsx! {
-                            NewsForm { key: "news-edit-{id}", nav: screen, existing_id: Some(id) }
-                        },
-                        Screen::NewsDetail(id) => rsx! {
-                            NewsDetail { key: "news-{id}", id, nav: screen }
-                        },
-                        Screen::Puskesmas => rsx! { KelurahanPuskesmasMitra {} },
-                        Screen::Mitra => rsx! { MitraInfo {} },
-                        Screen::Profile => rsx! { ProfileView {} },
                     }
                 }
 
                 footer { class: "soft-footer",
                     "© 2026 SITUBA Dashboard. All rights reserved."
+                }
+            }
+
+            if let Some(message) = notice {
+                SwalAlertModal {
+                    message,
+                    on_close: move |_| {
+                        let mut signal = notice_signal;
+                        signal.set(None);
+                    },
                 }
             }
 

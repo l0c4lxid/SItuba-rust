@@ -13,6 +13,7 @@ mod register;
 mod screenings;
 mod setup;
 mod shell;
+pub mod swal;
 mod update_modal;
 
 pub use css::CSS;
