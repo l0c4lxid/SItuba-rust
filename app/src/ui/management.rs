@@ -327,7 +327,11 @@ fn ProfileDirectory(
     };
 
     let export_kaders = scoped.clone();
-    let export_filename = format!("kader-{}.xlsx", my_role.as_str());
+    let export_filename = format!(
+        "kader-{}-{}.xlsx",
+        my_role.as_str(),
+        chrono::Local::now().format("%Y%m%d-%H%M")
+    );
     let do_export_kaders = move |_| {
         if exporting() {
             return;

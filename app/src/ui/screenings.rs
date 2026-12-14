@@ -102,7 +102,11 @@ pub fn ScreeningList(nav: Signal<Screen>) -> Element {
     let fallback_kader = my_profile.map(|p| p.name).unwrap_or_default();
     let export_rows = filtered.clone();
     let export_kaders = kader_names.clone();
-    let export_filename = format!("skrining-{}.xlsx", my_role.as_str());
+    let export_filename = format!(
+        "skrining-{}-{}.xlsx",
+        my_role.as_str(),
+        chrono::Local::now().format("%Y%m%d-%H%M")
+    );
     let do_export = move |_| {
         if exporting() {
             return;

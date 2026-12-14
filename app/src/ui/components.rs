@@ -304,9 +304,9 @@ fn accept_for_extensions(extensions: &[&str]) -> String {
     if only_images {
         "image/*".to_string()
     } else if has_pdf && lower.iter().any(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp")) {
-        ".pdf,application/pdf,image/*".to_string()
+        "application/pdf,image/*".to_string()
     } else if has_pdf && lower.len() == 1 {
-        ".pdf,application/pdf".to_string()
+        "application/pdf".to_string()
     } else {
         lower
             .iter()
@@ -359,41 +359,47 @@ async fn pick_file_webview(extensions: &[&str]) -> Result<Option<PickedFile>, St
             }}
             function onFocus() {{
                 setTimeout(function() {{
-                    if (!picked && !settled) {{
+                    if (!picked && !settled && (!input.files || input.files.length === 0)) {{
                         finish({{ status: "cancel" }});
                     }}
-                }}, 700);
+                }}, 2500);
             }}
 
             input.addEventListener("cancel", function() {{
                 finish({{ status: "cancel" }});
             }});
-            input.addEventListener("change", async function() {{
+            input.addEventListener("change", function() {{
+                var file = input.files && input.files[0];
+                if (!file) {{
+                    finish({{ status: "cancel" }});
+                    return;
+                }}
                 picked = true;
+                if (file.size > 52428800) {{
+                    finish({{ status: "error", message: "Ukuran berkas maksimal 50 MB." }});
+                    return;
+                }}
                 try {{
-                    var file = input.files && input.files[0];
-                    if (!file) {{
-                        finish({{ status: "cancel" }});
-                        return;
-                    }}
-                    if (file.size > 52428800) {{
-                        finish({{ status: "error", message: "Ukuran berkas maksimal 50 MB." }});
-                        return;
-                    }}
-                    var buf = await file.arrayBuffer();
-                    var bytes = new Uint8Array(buf);
-                    var chunks = [];
-                    var chunkSize = 0x8000;
-                    for (var i = 0; i < bytes.length; i += chunkSize) {{
-                        chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
-                    }}
-                    var b64 = btoa(chunks.join(""));
-                    finish({{
-                        status: "ok",
-                        name: file.name || "file",
-                        mime: file.type || "",
-                        base64: b64
-                    }});
+                    var reader = new FileReader();
+                    reader.onload = function() {{
+                        var dataUrl = typeof reader.result === "string" ? reader.result : "";
+                        var comma = dataUrl.indexOf(",");
+                        var b64 = comma >= 0 ? dataUrl.slice(comma + 1) : "";
+                        if (!b64) {{
+                            finish({{ status: "error", message: "Data berkas kosong atau tidak dapat dibaca." }});
+                            return;
+                        }}
+                        finish({{
+                            status: "ok",
+                            name: file.name || "file",
+                            mime: file.type || "",
+                            base64: b64
+                        }});
+                    }};
+                    reader.onerror = function() {{
+                        finish({{ status: "error", message: "Gagal membaca berkas yang dipilih." }});
+                    }};
+                    reader.readAsDataURL(file);
                 }} catch (e) {{
                     finish({{ status: "error", message: "Gagal membaca berkas yang dipilih." }});
                 }}
@@ -553,8 +559,8 @@ mod tests {
         );
         assert_eq!(
             accept_for_extensions(&["pdf", "png", "jpg"]),
-            ".pdf,application/pdf,image/*"
+            "application/pdf,image/*"
         );
-        assert_eq!(accept_for_extensions(&["pdf"]), ".pdf,application/pdf");
+        assert_eq!(accept_for_extensions(&["pdf"]), "application/pdf");
     }
 }

@@ -247,14 +247,18 @@ enforces 64-bit Android targets only.
 
 Decision:
 - Implement `app/src/android_bridge.rs` using `jni` + `ndk-context` + `webbrowser` for
-  `Context.getFilesDir()`, `Intent.ACTION_VIEW`, and `MediaStore.Downloads` (`Download/SITUBA`)
-  with Share Sheet chooser fallback on older APIs.
+  `SharedPreferences` synchronous session/profile persistence (`situba_auth`),
+  `Context.getFilesDir()`, `Intent.ACTION_VIEW` fallback, and atomic `MediaStore.Downloads`
+  (`is_pending` + `Download/SITUBA` + `ClipData` Share Sheet chooser) with
+  `getExternalFilesDir("Download")` fallback.
+- Make `state.rs` tolerant of transient `Error::Http` outages and run a 300-second background
+  `refresh_session_if_needed` loop (`main.rs`) so Android users stay signed in automatically.
 - Make `components::pick_file` async across platforms (`rfd` on desktop; detached WebView
-  `<input type="file">` with base64 transfer on Android so `RustWebChromeClient` opens the
-  native chooser) and add `request_gps_location()` via `navigator.geolocation`.
+  `<input type="file">` with `FileReader.readAsDataURL` base64 transfer on Android) and add
+  `request_gps_location()` via `navigator.geolocation`.
 - Configure `app/Dioxus.toml` (`compile_sdk = 35`, `target_sdk = 35`, fine location + camera
-  permissions, `assets/icon.png`) and `[profile.release]` (`opt-level = "z"`, `lto = "thin"`,
-  `codegen-units = 1`, `panic = "abort"`, `strip = true`), building split APKs for 64-bit ABIs
+  permissions, `[android.raw]` `<queries>`, `assets/icon.png`), `[profile.release]` size flags,
+  and mobile `env(safe-area-inset-*)` padding (`css.rs`), building 64-bit split APKs
   (`aarch64-linux-android` and `x86_64-linux-android`).
 
 Consequences: Full feature parity on Android without custom Kotlin plugin forks, release APK size

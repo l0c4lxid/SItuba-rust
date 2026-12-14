@@ -11,7 +11,7 @@ pub fn Login(
     auth_notice: Option<String>,
 ) -> Element {
     let ctx = use_context::<AppContext>();
-    let mut phone = use_signal(String::new);
+    let mut phone = use_signal(state::load_last_phone);
     let mut password = use_signal(String::new);
     let mut show_pass = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
@@ -43,7 +43,9 @@ pub fn Login(
                 Ok(session) => {
                     match client.profile(&session.access_token, session.user.id).await {
                         Ok(Some(profile)) if profile.is_active => {
+                            state::save_last_phone(&phone());
                             state::save_session(&session);
+                            state::save_cached_profile(&profile);
                             ctx_async.session.clone().set(Some(session));
                             ctx_async.set_profile(profile);
                             busy.set(false);
@@ -191,6 +193,9 @@ pub fn Login(
                             r#type: "submit",
                             disabled: busy(),
                             if busy() { "Memproses…" } else { "Masuk" }
+                        }
+                        p { class: "hint", style: "text-align:center;margin:8px 0 0;",
+                            "Sesi login tersimpan otomatis di perangkat ini."
                         }
                     }
 

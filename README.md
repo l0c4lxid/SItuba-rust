@@ -77,22 +77,23 @@ $env:NDK_HOME = $env:ANDROID_NDK_HOME
 $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot"
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\cmdline-tools\latest\bin;$env:PATH"
 
-# Split APK Release untuk perangkat HP Android (arm64-v8a, ~9,8 MB)
+# Split APK Release untuk perangkat HP Android (arm64-v8a)
+Remove-Item ..\target\dx\situba\release\android\app\app\src\main\jniLibs -Recurse -Force -ErrorAction SilentlyContinue
 dx bundle --android --release --package-types apk --no-default-features --features mobile --target aarch64-linux-android --out-dir ..\target\apk-splits\arm64-v8a
 
-# Split APK Release untuk emulator x86_64 (~13,6 MB)
+# Split APK Release untuk emulator x86_64
+Remove-Item ..\target\dx\situba\release\android\app\app\src\main\jniLibs -Recurse -Force -ErrorAction SilentlyContinue
 dx bundle --android --release --package-types apk --no-default-features --features mobile --target x86_64-linux-android --out-dir ..\target\apk-splits\x86_64
 
 # Android App Bundle (.aab) untuk distribusi Google Play Store (perlu keystore signing rilis)
 dx bundle --android --release --package-types aab --no-default-features --features mobile
 ```
 
-Kemampuan native Android yang sudah terpasang (`app/src/android_bridge.rs` & `components.rs`):
-- Penyimpanan `config.json` & `session.json` di sandbox internal aplikasi (`Context.getFilesDir()`).
-- Pemilih berkas gambar/PDF lewat native Android WebView chooser.
-- Pembuka tautan eksternal (Google Maps, materi PDF) melalui Android Intent (`webbrowser`).
-- Ekspor `.xlsx` langsung ke `Download/SITUBA` (`MediaStore.Downloads` API 29+) dan Share Sheet chooser.
-- Tombol **"Ambil Lokasi GPS"** pada formulir skrining via `navigator.geolocation`.
+Kemampuan native Android yang sudah terpasang (`app/src/android_bridge.rs`, `state.rs`, `components.rs`, `css.rs`):
+- **Login Otomatis & Keep-Alive:** Sesi login (`session_json`), cache profil (`profile_json`), dan nomor HP terakhir disimpan sinkron di Android `SharedPreferences` (`situba_auth`, `.commit()`) serta file sandbox (`Context.getFilesDir()`), ditambah keep-alive refresh token tiap 5 menit dan toleransi gangguan jaringan sementara agar tidak perlu login berulang.
+- **Ekspor Excel Andal:** `.xlsx` bertimestamp ditulis atomik ke `MediaStore.Downloads` (`Download/SITUBA`, flag `is_pending` + fallback `getExternalFilesDir("Download")`) lalu membuka Share Sheet dengan `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION`.
+- **File Picker & Tautan Eksternal:** Pemilih berkas gambar/PDF memakai `FileReader.readAsDataURL` WebView (MIME `"application/pdf,image/*"`), serta pembuka Google Maps / PDF memakai Android `Intent.ACTION_VIEW` dengan deklarasi `<queries>` di manifest.
+- **GPS & Tata Letak Android 15:** Tombol **"Ambil Lokasi GPS"** (`navigator.geolocation`) dan padding `env(safe-area-inset-*)` untuk layar *edge-to-edge*.
 
 > **Siap Rilis Play Store:** Sebelum unggah ke Play Store, tambahkan `[android.signing]` (`jks_file`, `jks_password`, `key_alias`, `key_password`) di `app/Dioxus.toml` (jangan pernah commit `.jks`/password ke git) dan lakukan QA di perangkat Android fisik.
 

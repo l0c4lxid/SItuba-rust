@@ -78,8 +78,9 @@ Nilai status: `open`, `in progress`, `done`.
 
 | Unit | State | Catatan / Kebutuhan |
 | --- | --- | --- |
-| `app/Dioxus.toml`, ikon aplikasi & split-ABI `--release` build | done | Target `aarch64-linux-android` (~9,76 MB) & `x86_64-linux-android` (~13,61 MB), `target_sdk = 35`, `compile_sdk = 35`, profil ukuran `opt-level = "z"`, ikon `assets/icon.png` (`manganis 0.7.10` hanya mendukung 64-bit) |
-| Native Android file picker, external URL intent, sandbox & `.xlsx` Share Sheet | done | `app/src/android_bridge.rs` (`files_dir`, `open_external_url`, `save_and_share_xlsx` ke `Download/SITUBA` + Share chooser) + `pick_file` WebView async di `components.rs` |
+| `app/Dioxus.toml`, ikon aplikasi & split-ABI `--release` build | done | Target `aarch64-linux-android` & `x86_64-linux-android`, `target_sdk = 35`, `compile_sdk = 35`, `[android.raw]` `<queries>`, profil ukuran `opt-level = "z"`, ikon `assets/icon.png` (`manganis 0.7.10` hanya mendukung 64-bit) |
+| Auto-login & background token keep-alive | done | `state.rs` + `android_bridge.rs` (`SharedPreferences` `"situba_auth"` sinkron + cache `profile_json` + `last_phone`, keep-alive `tokio::time::sleep(300s)` di `main.rs`, tahan offline sementara) |
+| Native Android file picker, external URL intent & `.xlsx` Share Sheet | done | `android_bridge.rs` (`MediaStore.Downloads` `is_pending` + `ClipData` Share chooser + `getExternalFilesDir` fallback, `open_external_url` JNI fallback) + `FileReader` picker di `components.rs` + `safe-area-inset` di `css.rs` |
 | Device GPS location capture | done | Izin `location` fine + `request_gps_location()` (`navigator.geolocation`) + tombol **"Ambil Lokasi GPS"** di `screenings.rs` |
 | Release keystore signing & QA perangkat fisik | open | Tambahkan `[android.signing]` (`.jks`) sebelum publikasi Play Store |
 

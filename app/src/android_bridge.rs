@@ -1,10 +1,22 @@
 use jni::objects::{JObject, JString, JValue};
 use jni::JavaVM;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
+const PREFS_NAME: &str = "situba_auth";
 const XLSX_MIME: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const FLAG_GRANT_READ_URI_PERMISSION: i32 = 0x0000_0001;
 const FLAG_ACTIVITY_NEW_TASK: i32 = 0x1000_0000;
+
+static JAVA_VM: OnceLock<JavaVM> = OnceLock::new();
+
+struct BridgeErr(String);
+
+impl From<jni::errors::Error> for BridgeErr {
+    fn from(err: jni::errors::Error) -> Self {
+        Self(format!("JNI error: {err}"))
+    }
+}
 
 fn with_android_env<T, F>(f: F) -> Result<T, String>
 where
@@ -17,14 +29,28 @@ where
         return Err("Konteks Android belum tersedia.".to_string());
     }
 
-    let vm = unsafe { JavaVM::from_raw(vm_ptr as _) }
-        .map_err(|e| format!("Gagal mengakses JavaVM Android: {e}"))?;
+    let vm = if let Some(cached) = JAVA_VM.get() {
+        cached
+    } else {
+        let raw_vm = unsafe { JavaVM::from_raw(vm_ptr as _) }
+            .map_err(|e| format!("Gagal mengakses JavaVM Android: {e}"))?;
+        let _ = JAVA_VM.set(raw_vm);
+        JAVA_VM
+            .get()
+            .ok_or_else(|| "Gagal menginisialisasi JavaVM Android.".to_string())?
+    };
+
     let mut env = vm
         .attach_current_thread()
         .map_err(|e| format!("Gagal menghubungkan thread JNI: {e}"))?;
     let ctx_obj = unsafe { JObject::from_raw(ctx_ptr as _) };
 
-    let res = f(&mut env, &ctx_obj);
+    let res = env
+        .with_local_frame(48, |inner_env| {
+            f(inner_env, &ctx_obj).map_err(BridgeErr)
+        })
+        .map_err(|e| e.0);
+
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
@@ -36,6 +62,162 @@ fn jni_err(env: &mut jni::JNIEnv<'_>, ctx: &str, err: jni::errors::Error) -> Str
         let _ = env.exception_clear();
     }
     format!("{ctx}: {err}")
+}
+
+/// Reads a persisted string from private Android `SharedPreferences`.
+pub fn prefs_get(key: &str) -> Option<String> {
+    with_android_env(|env, ctx_obj| {
+        let jname = env
+            .new_string(PREFS_NAME)
+            .map_err(|e| jni_err(env, "new_string prefs", e))?;
+        let jname_obj: JObject<'_> = jname.into();
+        let prefs = env
+            .call_method(
+                ctx_obj,
+                "getSharedPreferences",
+                "(Ljava/lang/String;I)Landroid/content/SharedPreferences;",
+                &[JValue::Object(&jname_obj), JValue::Int(0)],
+            )
+            .map_err(|e| jni_err(env, "getSharedPreferences", e))?
+            .l()
+            .map_err(|e| jni_err(env, "SharedPreferences object", e))?;
+        if prefs.is_null() {
+            return Err("SharedPreferences mengembalikan null.".to_string());
+        }
+
+        let jkey = env
+            .new_string(key)
+            .map_err(|e| jni_err(env, "new_string key", e))?;
+        let jkey_obj: JObject<'_> = jkey.into();
+        let null_default = JObject::null();
+        let val_obj = env
+            .call_method(
+                &prefs,
+                "getString",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&jkey_obj), JValue::Object(&null_default)],
+            )
+            .map_err(|e| jni_err(env, "SharedPreferences.getString", e))?
+            .l()
+            .map_err(|e| jni_err(env, "getString result", e))?;
+        if val_obj.is_null() {
+            return Err("Nilai belum tersimpan.".to_string());
+        }
+
+        let jstr = JString::from(val_obj);
+        let value: String = env
+            .get_string(&jstr)
+            .map_err(|e| jni_err(env, "get_string prefs", e))?
+            .into();
+        Ok(value)
+    })
+    .ok()
+}
+
+/// Synchronously writes and commits a string into private Android `SharedPreferences`.
+pub fn prefs_set(key: &str, value: &str) -> bool {
+    with_android_env(|env, ctx_obj| {
+        let jname = env
+            .new_string(PREFS_NAME)
+            .map_err(|e| jni_err(env, "new_string prefs", e))?;
+        let jname_obj: JObject<'_> = jname.into();
+        let prefs = env
+            .call_method(
+                ctx_obj,
+                "getSharedPreferences",
+                "(Ljava/lang/String;I)Landroid/content/SharedPreferences;",
+                &[JValue::Object(&jname_obj), JValue::Int(0)],
+            )
+            .map_err(|e| jni_err(env, "getSharedPreferences", e))?
+            .l()
+            .map_err(|e| jni_err(env, "SharedPreferences object", e))?;
+
+        let editor = env
+            .call_method(
+                &prefs,
+                "edit",
+                "()Landroid/content/SharedPreferences$Editor;",
+                &[],
+            )
+            .map_err(|e| jni_err(env, "SharedPreferences.edit", e))?
+            .l()
+            .map_err(|e| jni_err(env, "Editor object", e))?;
+
+        let jkey = env
+            .new_string(key)
+            .map_err(|e| jni_err(env, "new_string key", e))?;
+        let jval = env
+            .new_string(value)
+            .map_err(|e| jni_err(env, "new_string value", e))?;
+        let jkey_obj: JObject<'_> = jkey.into();
+        let jval_obj: JObject<'_> = jval.into();
+
+        let _ = env
+            .call_method(
+                &editor,
+                "putString",
+                "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;",
+                &[JValue::Object(&jkey_obj), JValue::Object(&jval_obj)],
+            )
+            .map_err(|e| jni_err(env, "Editor.putString", e))?;
+
+        let ok = env
+            .call_method(&editor, "commit", "()Z", &[])
+            .map_err(|e| jni_err(env, "Editor.commit", e))?
+            .z()
+            .map_err(|e| jni_err(env, "commit bool", e))?;
+        Ok(ok)
+    })
+    .unwrap_or(false)
+}
+
+/// Synchronously removes a key from private Android `SharedPreferences`.
+pub fn prefs_remove(key: &str) {
+    let _ = with_android_env(|env, ctx_obj| {
+        let jname = env
+            .new_string(PREFS_NAME)
+            .map_err(|e| jni_err(env, "new_string prefs", e))?;
+        let jname_obj: JObject<'_> = jname.into();
+        let prefs = env
+            .call_method(
+                ctx_obj,
+                "getSharedPreferences",
+                "(Ljava/lang/String;I)Landroid/content/SharedPreferences;",
+                &[JValue::Object(&jname_obj), JValue::Int(0)],
+            )
+            .map_err(|e| jni_err(env, "getSharedPreferences", e))?
+            .l()
+            .map_err(|e| jni_err(env, "SharedPreferences object", e))?;
+
+        let editor = env
+            .call_method(
+                &prefs,
+                "edit",
+                "()Landroid/content/SharedPreferences$Editor;",
+                &[],
+            )
+            .map_err(|e| jni_err(env, "SharedPreferences.edit", e))?
+            .l()
+            .map_err(|e| jni_err(env, "Editor object", e))?;
+
+        let jkey = env
+            .new_string(key)
+            .map_err(|e| jni_err(env, "new_string key", e))?;
+        let jkey_obj: JObject<'_> = jkey.into();
+        let _ = env
+            .call_method(
+                &editor,
+                "remove",
+                "(Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;",
+                &[JValue::Object(&jkey_obj)],
+            )
+            .map_err(|e| jni_err(env, "Editor.remove", e))?;
+
+        let _ = env
+            .call_method(&editor, "commit", "()Z", &[])
+            .map_err(|e| jni_err(env, "Editor.commit", e))?;
+        Ok(())
+    });
 }
 
 /// Returns the app-private internal files directory (`Context.getFilesDir()`).
@@ -68,23 +250,118 @@ pub fn files_dir() -> Option<PathBuf> {
     .ok()
 }
 
-/// Opens an HTTP(S) URL in the default Android browser via `Intent.ACTION_VIEW`.
+/// Returns the app-specific external Downloads directory (`Context.getExternalFilesDir("Download")`).
+pub fn external_downloads_dir() -> Option<PathBuf> {
+    with_android_env(|env, ctx_obj| {
+        let jtype = env
+            .new_string("Download")
+            .map_err(|e| jni_err(env, "new_string Download", e))?;
+        let jtype_obj: JObject<'_> = jtype.into();
+        let file_obj = env
+            .call_method(
+                ctx_obj,
+                "getExternalFilesDir",
+                "(Ljava/lang/String;)Ljava/io/File;",
+                &[JValue::Object(&jtype_obj)],
+            )
+            .map_err(|e| jni_err(env, "getExternalFilesDir", e))?
+            .l()
+            .map_err(|e| jni_err(env, "getExternalFilesDir object", e))?;
+        if file_obj.is_null() {
+            return Err("getExternalFilesDir mengembalikan null.".to_string());
+        }
+        let path_obj = env
+            .call_method(&file_obj, "getAbsolutePath", "()Ljava/lang/String;", &[])
+            .map_err(|e| jni_err(env, "getAbsolutePath", e))?
+            .l()
+            .map_err(|e| jni_err(env, "getAbsolutePath string", e))?;
+        let jstr = JString::from(path_obj);
+        let path: String = env
+            .get_string(&jstr)
+            .map_err(|e| jni_err(env, "get_string", e))?
+            .into();
+        if path.trim().is_empty() {
+            Err("Path folder unduhan eksternal kosong.".to_string())
+        } else {
+            Ok(PathBuf::from(path))
+        }
+    })
+    .ok()
+}
+
+/// Opens an HTTP(S) URL in the default Android browser via `webbrowser` with direct JNI fallback.
 pub fn open_external_url(url: &str) -> Result<(), String> {
-    webbrowser::open(url).map_err(|e| format!("Gagal membuka tautan di browser Android: {e}"))
+    if webbrowser::open(url).is_ok() {
+        return Ok(());
+    }
+
+    with_android_env(|env, ctx_obj| {
+        let jurl = env
+            .new_string(url)
+            .map_err(|e| jni_err(env, "new_string url", e))?;
+        let jurl_obj: JObject<'_> = jurl.into();
+        let uri = env
+            .call_static_method(
+                "android/net/Uri",
+                "parse",
+                "(Ljava/lang/String;)Landroid/net/Uri;",
+                &[JValue::Object(&jurl_obj)],
+            )
+            .map_err(|e| jni_err(env, "Uri.parse", e))?
+            .l()
+            .map_err(|e| jni_err(env, "Uri object", e))?;
+
+        let action_view = env
+            .get_static_field("android/content/Intent", "ACTION_VIEW", "Ljava/lang/String;")
+            .map_err(|e| jni_err(env, "Intent.ACTION_VIEW", e))?
+            .l()
+            .map_err(|e| jni_err(env, "ACTION_VIEW object", e))?;
+
+        let intent = env
+            .new_object(
+                "android/content/Intent",
+                "(Ljava/lang/String;Landroid/net/Uri;)V",
+                &[JValue::Object(&action_view), JValue::Object(&uri)],
+            )
+            .map_err(|e| jni_err(env, "new Intent VIEW", e))?;
+
+        let _ = env
+            .call_method(
+                &intent,
+                "addFlags",
+                "(I)Landroid/content/Intent;",
+                &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+            )
+            .map_err(|e| jni_err(env, "Intent.addFlags", e))?;
+
+        env.call_method(
+            ctx_obj,
+            "startActivity",
+            "(Landroid/content/Intent;)V",
+            &[JValue::Object(&intent)],
+        )
+        .map_err(|e| jni_err(env, "startActivity VIEW", e))?;
+        Ok(())
+    })
 }
 
 /// Saves an exported `.xlsx` workbook to Android Downloads (`Download/SITUBA` on API 29+)
-/// and opens the Android Share Sheet chooser when available.
+/// using `IS_PENDING` atomic write and opens the Android Share Sheet chooser.
 pub fn save_and_share_xlsx(filename: &str, bytes: &[u8]) -> Result<String, String> {
-    if let Ok(display_path) = save_and_share_mediastore(filename, bytes) {
-        return Ok(display_path);
+    match save_and_share_mediastore(filename, bytes) {
+        Ok(display_path) => Ok(display_path),
+        Err(media_err) => {
+            let dir = external_downloads_dir()
+                .or_else(files_dir)
+                .ok_or_else(|| format!("Gagal ekspor Excel ({media_err}). Folder aplikasi tidak tersedia."))?;
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| format!("Gagal membuat folder ekspor: {e}"))?;
+            let path = dir.join(filename);
+            std::fs::write(&path, bytes)
+                .map_err(|e| format!("Gagal menyimpan berkas ekspor: {e}"))?;
+            Ok(path.display().to_string())
+        }
     }
-
-    let dir = files_dir().unwrap_or_else(std::env::temp_dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Gagal membuat folder ekspor: {e}"))?;
-    let path = dir.join(filename);
-    std::fs::write(&path, bytes).map_err(|e| format!("Gagal menyimpan berkas ekspor: {e}"))?;
-    Ok(path.display().to_string())
 }
 
 fn save_and_share_mediastore(filename: &str, bytes: &[u8]) -> Result<String, String> {
@@ -105,6 +382,7 @@ fn save_and_share_mediastore(filename: &str, bytes: &[u8]) -> Result<String, Str
         put_cv_str(env, &values, "_display_name", filename)?;
         put_cv_str(env, &values, "mime_type", XLSX_MIME)?;
         put_cv_str(env, &values, "relative_path", "Download/SITUBA")?;
+        put_cv_int(env, &values, "is_pending", 1)?;
 
         let collection_uri = env
             .get_static_field(
@@ -141,19 +419,24 @@ fn save_and_share_mediastore(filename: &str, bytes: &[u8]) -> Result<String, Str
             return Err("MediaStore.insert mengembalikan null.".to_string());
         }
 
-        let stream = env
-            .call_method(
-                &resolver,
-                "openOutputStream",
-                "(Landroid/net/Uri;)Ljava/io/OutputStream;",
-                &[JValue::Object(&item_uri)],
-            )
-            .map_err(|e| jni_err(env, "openOutputStream", e))?
-            .l()
-            .map_err(|e| jni_err(env, "OutputStream object", e))?;
-        if stream.is_null() {
-            return Err("openOutputStream mengembalikan null.".to_string());
-        }
+        let stream_res = env.call_method(
+            &resolver,
+            "openOutputStream",
+            "(Landroid/net/Uri;)Ljava/io/OutputStream;",
+            &[JValue::Object(&item_uri)],
+        );
+        let stream = match stream_res.and_then(|v| v.l()) {
+            Ok(s) if !s.is_null() => s,
+            Ok(_) => {
+                delete_mediastore_item(env, &resolver, &item_uri);
+                return Err("openOutputStream mengembalikan null.".to_string());
+            }
+            Err(e) => {
+                let msg = jni_err(env, "openOutputStream", e);
+                delete_mediastore_item(env, &resolver, &item_uri);
+                return Err(msg);
+            }
+        };
 
         let write_result = write_stream_bytes(env, &stream, bytes);
         let _ = env.call_method(&stream, "flush", "()V", &[]);
@@ -161,16 +444,55 @@ fn save_and_share_mediastore(filename: &str, bytes: &[u8]) -> Result<String, Str
         if env.exception_check().unwrap_or(false) {
             let _ = env.exception_clear();
         }
-        write_result?;
+        if let Err(err) = write_result {
+            delete_mediastore_item(env, &resolver, &item_uri);
+            return Err(err);
+        }
 
-        // Best-effort Share Sheet so the user can open/send the Excel file immediately.
-        let _ = launch_share_chooser(env, ctx_obj, &item_uri);
+        let cv_done = env
+            .new_object("android/content/ContentValues", "()V", &[])
+            .map_err(|e| jni_err(env, "new ContentValues done", e))?;
+        put_cv_int(env, &cv_done, "is_pending", 0)?;
+        let null_str = JObject::null();
+        let null_arr = JObject::null();
+        let _ = env
+            .call_method(
+                &resolver,
+                "update",
+                "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I",
+                &[
+                    JValue::Object(&item_uri),
+                    JValue::Object(&cv_done),
+                    JValue::Object(&null_str),
+                    JValue::Object(&null_arr),
+                ],
+            )
+            .map_err(|e| jni_err(env, "ContentResolver.update is_pending", e))?;
+
+        let _ = launch_share_chooser(env, ctx_obj, &item_uri, filename);
         if env.exception_check().unwrap_or(false) {
             let _ = env.exception_clear();
         }
 
         Ok(format!("Download/SITUBA/{filename}"))
     })
+}
+
+fn delete_mediastore_item(env: &mut jni::JNIEnv<'_>, resolver: &JObject<'_>, uri: &JObject<'_>) {
+    let null_obj = JObject::null();
+    let _ = env.call_method(
+        resolver,
+        "delete",
+        "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+        &[
+            JValue::Object(uri),
+            JValue::Object(&null_obj),
+            JValue::Object(&null_obj),
+        ],
+    );
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
 }
 
 fn put_cv_str(
@@ -193,7 +515,37 @@ fn put_cv_str(
         "(Ljava/lang/String;Ljava/lang/String;)V",
         &[JValue::Object(&kobj), JValue::Object(&vobj)],
     )
-    .map_err(|e| jni_err(env, "ContentValues.put", e))?;
+    .map_err(|e| jni_err(env, "ContentValues.put str", e))?;
+    Ok(())
+}
+
+fn put_cv_int(
+    env: &mut jni::JNIEnv<'_>,
+    values: &JObject<'_>,
+    key: &str,
+    val: i32,
+) -> Result<(), String> {
+    let jkey = env
+        .new_string(key)
+        .map_err(|e| jni_err(env, "new_string key", e))?;
+    let kobj: JObject<'_> = jkey.into();
+    let jint_obj = env
+        .call_static_method(
+            "java/lang/Integer",
+            "valueOf",
+            "(I)Ljava/lang/Integer;",
+            &[JValue::Int(val)],
+        )
+        .map_err(|e| jni_err(env, "Integer.valueOf", e))?
+        .l()
+        .map_err(|e| jni_err(env, "Integer object", e))?;
+    env.call_method(
+        values,
+        "put",
+        "(Ljava/lang/String;Ljava/lang/Integer;)V",
+        &[JValue::Object(&kobj), JValue::Object(&jint_obj)],
+    )
+    .map_err(|e| jni_err(env, "ContentValues.put int", e))?;
     Ok(())
 }
 
@@ -202,16 +554,23 @@ fn write_stream_bytes(
     stream: &JObject<'_>,
     bytes: &[u8],
 ) -> Result<(), String> {
-    let len = i32::try_from(bytes.len()).map_err(|_| "Ukuran berkas terlalu besar.".to_string())?;
-    let jarr = env
-        .new_byte_array(len)
-        .map_err(|e| jni_err(env, "new_byte_array", e))?;
-    let signed = unsafe { std::slice::from_raw_parts(bytes.as_ptr() as *const i8, bytes.len()) };
-    env.set_byte_array_region(&jarr, 0, signed)
-        .map_err(|e| jni_err(env, "set_byte_array_region", e))?;
-    let arr_obj: JObject<'_> = jarr.into();
-    env.call_method(stream, "write", "([B)V", &[JValue::Object(&arr_obj)])
-        .map_err(|e| jni_err(env, "OutputStream.write", e))?;
+    for chunk in bytes.chunks(65_536) {
+        let len = i32::try_from(chunk.len())
+            .map_err(|_| "Ukuran chunk berkas terlalu besar.".to_string())?;
+        let jarr = env
+            .new_byte_array(len)
+            .map_err(|e| jni_err(env, "new_byte_array", e))?;
+        let signed =
+            unsafe { std::slice::from_raw_parts(chunk.as_ptr() as *const i8, chunk.len()) };
+        env.set_byte_array_region(&jarr, 0, signed)
+            .map_err(|e| jni_err(env, "set_byte_array_region", e))?;
+        let arr_obj: JObject<'_> = jarr.into();
+        let write_res = env
+            .call_method(stream, "write", "([B)V", &[JValue::Object(&arr_obj)])
+            .map_err(|e| jni_err(env, "OutputStream.write", e));
+        let _ = env.delete_local_ref(arr_obj);
+        write_res?;
+    }
     Ok(())
 }
 
@@ -219,6 +578,7 @@ fn launch_share_chooser(
     env: &mut jni::JNIEnv<'_>,
     ctx_obj: &JObject<'_>,
     item_uri: &JObject<'_>,
+    filename: &str,
 ) -> Result<(), String> {
     let action_send = env
         .get_static_field("android/content/Intent", "ACTION_SEND", "Ljava/lang/String;")
@@ -259,7 +619,49 @@ fn launch_share_chooser(
             "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
             &[JValue::Object(&extra_stream), JValue::Object(item_uri)],
         )
-        .map_err(|e| jni_err(env, "Intent.putExtra", e))?;
+        .map_err(|e| jni_err(env, "Intent.putExtra stream", e))?;
+
+    let extra_subject = env
+        .get_static_field(
+            "android/content/Intent",
+            "EXTRA_SUBJECT",
+            "Ljava/lang/String;",
+        )
+        .map_err(|e| jni_err(env, "Intent.EXTRA_SUBJECT", e))?
+        .l()
+        .map_err(|e| jni_err(env, "EXTRA_SUBJECT object", e))?;
+    let jsubject = env
+        .new_string(filename)
+        .map_err(|e| jni_err(env, "new_string subject", e))?;
+    let jsubject_obj: JObject<'_> = jsubject.into();
+    let _ = env
+        .call_method(
+            &intent,
+            "putExtra",
+            "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            &[JValue::Object(&extra_subject), JValue::Object(&jsubject_obj)],
+        )
+        .map_err(|e| jni_err(env, "Intent.putExtra subject", e))?;
+
+    let null_label = JObject::null();
+    if let Ok(clip) = env
+        .call_static_method(
+            "android/content/ClipData",
+            "newRawUri",
+            "(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;",
+            &[JValue::Object(&null_label), JValue::Object(item_uri)],
+        )
+        .and_then(|v| v.l())
+    {
+        if !clip.is_null() {
+            let _ = env.call_method(
+                &intent,
+                "setClipData",
+                "(Landroid/content/ClipData;)V",
+                &[JValue::Object(&clip)],
+            );
+        }
+    }
 
     let _ = env
         .call_method(

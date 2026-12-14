@@ -14,3 +14,21 @@ camera = { description = "Mengambil foto dokumentasi skrining dan profil penggun
 compile_sdk = 35
 target_sdk = 35
 icon = ["assets/icon.png"]
+
+[android.raw]
+manifest = """
+<queries>
+    <intent>
+        <action android:name="android.intent.action.VIEW" />
+        <data android:scheme="https" />
+    </intent>
+    <intent>
+        <action android:name="android.intent.action.VIEW" />
+        <data android:scheme="http" />
+    </intent>
+    <intent>
+        <action android:name="android.intent.action.SEND" />
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+    </intent>
+</queries>
+"""

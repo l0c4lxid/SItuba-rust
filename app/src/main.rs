@@ -48,15 +48,32 @@ fn App() -> Element {
 #[component]
 fn AppInner(config: Config) -> Element {
     let client = use_hook(|| SupabaseClient::new(config.url.clone(), config.anon_key.clone()));
-    let session = use_signal(state::load_session);
-    let profile = use_signal(|| None);
+    let initial_session = use_hook(state::load_session);
+    let initial_profile = use_hook(|| {
+        initial_session.as_ref().and_then(|s| {
+            state::load_cached_profile().filter(|p| p.id == s.user.id && p.is_active)
+        })
+    });
+    let session = use_signal(move || initial_session);
+    let profile = use_signal(move || initial_profile);
     let notice = use_signal(|| None::<String>);
 
-    use_context_provider(|| AppContext {
+    let app_ctx = use_context_provider(|| AppContext {
         client,
         session,
         profile,
         notice,
+    });
+
+    let keep_ctx = app_ctx.clone();
+    use_future(move || {
+        let ctx = keep_ctx.clone();
+        async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                state::refresh_session_if_needed(&ctx).await;
+            }
+        }
     });
 
     rsx! { ui::Root {} }
