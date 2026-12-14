@@ -37,7 +37,10 @@ Dokumen ini disiapkan agar sesi AI / chat baru langsung memahami kondisi terkini
     - Persistensi login otomatis di `state.rs` + `android_bridge.rs` (`SharedPreferences` `"situba_auth"` sinkron + file backup) menyimpan `session_json`, `profile_json` (offline fallback), dan `last_phone`; `AppInner` melakukan keep-alive refresh token tiap 5 menit dan tidak menghapus sesi pada error jaringan sementara (`Error::Http`).
     - `android_bridge.rs` + `components.rs`: penyimpanan `.xlsx` atomik via `MediaStore.Downloads` (`is_pending`, `Download/SITUBA`, nama ber-timestamp) + Share Sheet `ClipData` + fallback `getExternalFilesDir("Download")`, pemilih berkas `FileReader.readAsDataURL` WebView, pembuka tautan eksternal + fallback `Intent.ACTION_VIEW`, rotasi layar otomatis (`set_landscape_fullscreen` ke `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` saat flipbook fullscreen), GPS `navigator.geolocation`, serta safe-area inset CSS (`env(safe-area-inset-*)`).
     - **UI Mobile Native Android (`<= 900px`, `done`):** `shell.rs` + `css.rs` menghadirkan Bottom Navigation Bar (5 tab per peran), *Menu Bottom Sheet*, App Bar lengket dengan tombol kembali kontekstual (`parent_screen`), auto `scrollTo(0, 0)`, KPI 2×2 ringkas, serta `.mobile-card-list` responsif di `screenings.rs`, `dashboard.rs`, `management.rs`, `partnerships.rs` + penyesuaian `news.rs`, `info.rs`, `materials.rs` (layar desktop `> 900px` tetap utuh).
-  - **Release Signing & Device QA (`open`):** Penandatanganan keystore produksi (`[android.signing]` untuk `.apk`/`.aab` Play Store) dan pengujian langsung di perangkat Android fisik masih diperlukan sebelum publikasi toko aplikasi.
+  - **Release Signing, CI/CD & Auto-Update (`done` / `open QA`):**
+    - Pipeline rilis multi-platform GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml) + [`.github/scripts/generate_manifest.py`](.github/scripts/generate_manifest.py) + [`scripts/build-android.sh`](scripts/build-android.sh) & [`scripts/build-android.ps1`](scripts/build-android.ps1)) mem-build Android (`arm64-v8a`, `x86_64` bertanda tangan `ANDROID_KEYSTORE_*`), Windows, Linux, dan macOS beserta `manifest.json` untuk channel **`stable`** (`releases/latest/download/manifest.json`) dan **`beta`** (`releases/download/channel-beta/manifest.json`).
+    - Auto-updater wajib di `core/src/updater.rs` + `app/src/updater.rs` + `app/src/ui/update_modal.rs` + kartu channel di `profile.rs`: cek otomatis saat startup & tiap 30 menit, popup pemblokir wajib update dengan unduhan streaming + verifikasi SHA-256, installer Android `FileProvider` (`id.go.situba.app.fileprovider`, `REQUEST_INSTALL_PACKAGES`, `app/android-res/xml/update_file_paths.xml`) & self-replace desktop.
+    - Pengujian langsung di perangkat Android fisik tetap diperlukan sebelum publikasi toko aplikasi.
 
 ---
 
@@ -49,10 +52,11 @@ Dokumen ini disiapkan agar sesi AI / chat baru langsung memahami kondisi terkini
   - `models.rs`: `Role`, `Profile`, `Screening`, `ScreeningInput`, `Material`, `MaterialPage`, `NewsPost`, `NewsInput`, `RegistrationOption`, `RegisterInput`.
   - `screening.rs`: 10 pertanyaan risiko, 5 pertanyaan gejala, aturan turunan `is_suspect()`.
   - `export.rs`: `export_workbook`, `export_workbook_with_kaders`, `export_kaders_workbook` (XLSX client-side).
+  - `updater.rs`: `UpdateChannel` (`Stable`/`Beta`), `UpdateManifest`, perbandingan SemVer 2.0, `compute_android_version_code`, verifikasi SHA-256 & unduhan streaming.
   - `error.rs`: `Error` & pesan ramah pengguna.
 - **`app/src/` (`situba` Dioxus 0.7 desktop/mobile UI)**:
-  - `main.rs`, `config.rs`, `state.rs`, `android_bridge.rs`: entry point, resolusi konfigurasi (env → `config.json` → compiled default), JNI helper Android (`filesDir`, `MediaStore.Downloads` Share Sheet, `webbrowser`), `AppContext` & session cache.
-  - `ui/mod.rs`, `setup.rs`, `login.rs`, `register.rs`, `shell.rs`: autentikasi, pendaftaran, dan router `Screen` dalam `Shell`.
+  - `main.rs`, `config.rs`, `state.rs`, `updater.rs`, `android_bridge.rs`: entry point, resolusi konfigurasi (env → `config.json` → compiled default), JNI helper Android (`filesDir`, `cacheDir`, `install_apk_file` via `FileProvider`, `MediaStore.Downloads` Share Sheet, `webbrowser`), `AppContext`, session cache, dan runtime auto-updater.
+  - `ui/mod.rs`, `setup.rs`, `login.rs`, `register.rs`, `shell.rs`, `update_modal.rs`: autentikasi, pendaftaran, router `Screen` dalam `Shell`, dan `MandatoryUpdateModal` pemblokir di level `Root`.
   - `ui/dashboard.rs`: KPI cards, grafik SVG & horizontal stacked bars per peran.
   - `ui/screenings.rs`: daftar skrining, pencarian, paging, form WNI/WNA, upload foto, input GPS, detail & edit.
   - `ui/partnerships.rs`: `PartnershipList`, `PartnershipEdit`, `KelurahanPuskesmasMitra`.

@@ -264,3 +264,39 @@ Decision:
 Consequences: Full feature parity on Android without custom Kotlin plugin forks, release APK size
 drops from ~94 MB (debug) to ~9.8 MB (`arm64-v8a`), and 32-bit `armeabi-v7a` stays unsupported
 until upstream Dioxus drops the 64-bit-only check in `manganis`.
+
+## ADR-018: Multi-platform GitHub Actions release pipeline, update channels, and mandatory in-app auto-updater
+
+Status: accepted (2026-12-14)
+
+Context: SITUBA is distributed via a public GitHub repository (`l0c4lxid/SItuba-rust`) to field
+workers on Android (`arm64-v8a`, `x86_64`) and desktop (`Windows`, `Linux`, `macOS`). Field devices
+need a zero-friction, enforced update mechanism with `stable` and `beta` release channels,
+without introducing paid update servers, Supabase schema changes, or hitting GitHub REST API
+rate limits (`60 req/hr/IP`) when multiple clients share a Puskesmas Wi-Fi network.
+
+Decision:
+- Build all targets automatically in `.github/workflows/release.yml` on SemVer tag pushes
+  (`vX.Y.Z` for `stable`, `vX.Y.Z-beta.N` for `beta`), enforcing `tag == Cargo.toml` version.
+  Android release APKs are signed via GitHub Secrets (`ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) in
+  `scripts/build-android.sh` / `scripts/build-android.ps1` with monotonic `versionCode` and
+  `isMinifyEnabled = false` so `FileProvider` and JNI bridges remain intact.
+- Generate `manifest.json` + `SHA256SUMS.txt` via `.github/scripts/generate_manifest.py` and serve
+  manifests directly from static GitHub Release download URLs (`releases/latest/download/manifest.json`
+  for `stable`, and rolling tag `releases/download/channel-beta/manifest.json` for `beta`, falling
+  back to `stable` on 404). HTTP `404` when no release exists is treated as up-to-date.
+- Implement `situba_core::updater` (SemVer 2.0 comparison, manifest evaluation, HTTPS URL check,
+  streaming SHA-256 download) and `app/src/updater.rs` (channel + pending update persistence in
+  `SharedPreferences`/local config, stale `.old` cleanup, startup + 30-minute checks, and native
+  installation via Android `FileProvider` + `REQUEST_INSTALL_PACKAGES`, Windows `.exe.old`
+  self-replace, Linux atomic rename, and macOS archive launch).
+- Render `MandatoryUpdateModal` (`app/src/ui/update_modal.rs`) at `Root` level with no dismiss/skip
+  controls whenever a newer release is detected (including cached pending updates across restarts),
+  while never blocking offline devices that have not cached an update. Expose channel selection and
+  manual check in `app/src/ui/profile.rs`.
+
+Consequences: Users on any platform are automatically prompted and guided through verified updates
+before continuing to use outdated builds, CI builds remain reproducible and free on public GitHub
+runners, and a persistent release keystore in GitHub Secrets guarantees seamless in-place APK
+upgrades across versions.

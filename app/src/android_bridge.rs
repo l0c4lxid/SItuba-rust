@@ -220,6 +220,36 @@ pub fn prefs_remove(key: &str) {
     });
 }
 
+/// Returns the app-private internal cache directory (`Context.getCacheDir()`).
+pub fn cache_dir() -> Option<PathBuf> {
+    with_android_env(|env, ctx_obj| {
+        let file_obj = env
+            .call_method(ctx_obj, "getCacheDir", "()Ljava/io/File;", &[])
+            .map_err(|e| jni_err(env, "getCacheDir", e))?
+            .l()
+            .map_err(|e| jni_err(env, "getCacheDir object", e))?;
+        if file_obj.is_null() {
+            return Err("getCacheDir mengembalikan null.".to_string());
+        }
+        let path_obj = env
+            .call_method(&file_obj, "getAbsolutePath", "()Ljava/lang/String;", &[])
+            .map_err(|e| jni_err(env, "getAbsolutePath", e))?
+            .l()
+            .map_err(|e| jni_err(env, "getAbsolutePath string", e))?;
+        let jstr = JString::from(path_obj);
+        let path: String = env
+            .get_string(&jstr)
+            .map_err(|e| jni_err(env, "get_string", e))?
+            .into();
+        if path.trim().is_empty() {
+            Err("Path cache direktori aplikasi kosong.".to_string())
+        } else {
+            Ok(PathBuf::from(path))
+        }
+    })
+    .ok()
+}
+
 /// Returns the app-private internal files directory (`Context.getFilesDir()`).
 pub fn files_dir() -> Option<PathBuf> {
     with_android_env(|env, ctx_obj| {
@@ -726,4 +756,174 @@ pub fn set_landscape_fullscreen(enable: bool) {
         .map_err(|e| jni_err(env, "setRequestedOrientation", e))?;
         Ok(())
     });
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AndroidInstallOutcome {
+    LaunchedInstaller,
+    OpenedUnknownSourcesSettings,
+}
+
+const APK_MIME: &str = "application/vnd.android.package-archive";
+const FILEPROVIDER_AUTHORITY: &str = "id.go.situba.app.fileprovider";
+
+/// Launches Android's system package installer for a downloaded APK via `FileProvider`,
+/// or opens the app's "Install unknown apps" permission screen when not yet granted on API 26+.
+pub fn install_apk_file(apk_path: &std::path::Path) -> Result<AndroidInstallOutcome, String> {
+    if !apk_path.exists() {
+        return Err("Berkas APK pembaruan tidak ditemukan.".to_string());
+    }
+    let path_str = apk_path
+        .to_str()
+        .ok_or_else(|| "Path berkas APK tidak valid.".to_string())?;
+
+    with_android_env(|env, ctx_obj| {
+        let sdk_int = env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
+            .map_err(|e| jni_err(env, "Build.VERSION.SDK_INT", e))?
+            .i()
+            .map_err(|e| jni_err(env, "SDK_INT int", e))?;
+
+        if sdk_int >= 26 {
+            let pm = env
+                .call_method(
+                    ctx_obj,
+                    "getPackageManager",
+                    "()Landroid/content/pm/PackageManager;",
+                    &[],
+                )
+                .map_err(|e| jni_err(env, "getPackageManager", e))?
+                .l()
+                .map_err(|e| jni_err(env, "PackageManager object", e))?;
+            if !pm.is_null() {
+                let can_install = env
+                    .call_method(&pm, "canRequestPackageInstalls", "()Z", &[])
+                    .map_err(|e| jni_err(env, "canRequestPackageInstalls", e))?
+                    .z()
+                    .map_err(|e| jni_err(env, "canRequestPackageInstalls bool", e))?;
+                if !can_install {
+                    let action = env
+                        .new_string("android.settings.MANAGE_UNKNOWN_APP_SOURCES")
+                        .map_err(|e| jni_err(env, "new_string settings action", e))?;
+                    let pkg_uri_str = env
+                        .new_string("package:id.go.situba.app")
+                        .map_err(|e| jni_err(env, "new_string package uri", e))?;
+                    let pkg_uri_obj: JObject<'_> = pkg_uri_str.into();
+                    let uri = env
+                        .call_static_method(
+                            "android/net/Uri",
+                            "parse",
+                            "(Ljava/lang/String;)Landroid/net/Uri;",
+                            &[JValue::Object(&pkg_uri_obj)],
+                        )
+                        .map_err(|e| jni_err(env, "Uri.parse package", e))?
+                        .l()
+                        .map_err(|e| jni_err(env, "Uri object", e))?;
+                    let action_obj: JObject<'_> = action.into();
+                    let settings_intent = env
+                        .new_object(
+                            "android/content/Intent",
+                            "(Ljava/lang/String;Landroid/net/Uri;)V",
+                            &[JValue::Object(&action_obj), JValue::Object(&uri)],
+                        )
+                        .map_err(|e| jni_err(env, "new Intent MANAGE_UNKNOWN_APP_SOURCES", e))?;
+                    let _ = env
+                        .call_method(
+                            &settings_intent,
+                            "addFlags",
+                            "(I)Landroid/content/Intent;",
+                            &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+                        )
+                        .map_err(|e| jni_err(env, "settingsIntent.addFlags", e))?;
+                    env.call_method(
+                        ctx_obj,
+                        "startActivity",
+                        "(Landroid/content/Intent;)V",
+                        &[JValue::Object(&settings_intent)],
+                    )
+                    .map_err(|e| jni_err(env, "startActivity settings", e))?;
+                    return Ok(AndroidInstallOutcome::OpenedUnknownSourcesSettings);
+                }
+            }
+        }
+
+        let jpath = env
+            .new_string(path_str)
+            .map_err(|e| jni_err(env, "new_string apk_path", e))?;
+        let jpath_obj: JObject<'_> = jpath.into();
+        let file_obj = env
+            .new_object(
+                "java/io/File",
+                "(Ljava/lang/String;)V",
+                &[JValue::Object(&jpath_obj)],
+            )
+            .map_err(|e| jni_err(env, "new File", e))?;
+
+        let jauth = env
+            .new_string(FILEPROVIDER_AUTHORITY)
+            .map_err(|e| jni_err(env, "new_string authority", e))?;
+        let jauth_obj: JObject<'_> = jauth.into();
+        let content_uri = env
+            .call_static_method(
+                "androidx/core/content/FileProvider",
+                "getUriForFile",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
+                &[
+                    JValue::Object(ctx_obj),
+                    JValue::Object(&jauth_obj),
+                    JValue::Object(&file_obj),
+                ],
+            )
+            .map_err(|e| jni_err(env, "FileProvider.getUriForFile", e))?
+            .l()
+            .map_err(|e| jni_err(env, "FileProvider Uri object", e))?;
+        if content_uri.is_null() {
+            return Err("FileProvider mengembalikan URI null.".to_string());
+        }
+
+        let action_view = env
+            .get_static_field("android/content/Intent", "ACTION_VIEW", "Ljava/lang/String;")
+            .map_err(|e| jni_err(env, "Intent.ACTION_VIEW", e))?
+            .l()
+            .map_err(|e| jni_err(env, "ACTION_VIEW object", e))?;
+        let intent = env
+            .new_object(
+                "android/content/Intent",
+                "(Ljava/lang/String;)V",
+                &[JValue::Object(&action_view)],
+            )
+            .map_err(|e| jni_err(env, "new Intent ACTION_VIEW", e))?;
+
+        let jmime = env
+            .new_string(APK_MIME)
+            .map_err(|e| jni_err(env, "new_string apk mime", e))?;
+        let jmime_obj: JObject<'_> = jmime.into();
+        let _ = env
+            .call_method(
+                &intent,
+                "setDataAndType",
+                "(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;",
+                &[JValue::Object(&content_uri), JValue::Object(&jmime_obj)],
+            )
+            .map_err(|e| jni_err(env, "Intent.setDataAndType", e))?;
+
+        let _ = env
+            .call_method(
+                &intent,
+                "addFlags",
+                "(I)Landroid/content/Intent;",
+                &[JValue::Int(FLAG_ACTIVITY_NEW_TASK | FLAG_GRANT_READ_URI_PERMISSION)],
+            )
+            .map_err(|e| jni_err(env, "Intent.addFlags", e))?;
+
+        env.call_method(
+            ctx_obj,
+            "startActivity",
+            "(Landroid/content/Intent;)V",
+            &[JValue::Object(&intent)],
+        )
+        .map_err(|e| jni_err(env, "startActivity APK install", e))?;
+
+        Ok(AndroidInstallOutcome::LaunchedInstaller)
+    })
 }

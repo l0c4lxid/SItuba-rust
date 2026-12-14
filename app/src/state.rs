@@ -2,7 +2,7 @@
 
 use chrono::Utc;
 use dioxus::prelude::*;
-use situba_core::{Error as CoreError, Profile, Session, SupabaseClient};
+use situba_core::{Error as CoreError, Profile, Session, SupabaseClient, UpdateChannel, UpdateInfo};
 use std::path::PathBuf;
 
 use crate::config;
@@ -20,6 +20,8 @@ pub struct AppContext {
     pub session: Signal<Option<Session>>,
     pub profile: Signal<Option<Profile>>,
     pub notice: Signal<Option<String>>,
+    pub update_channel: Signal<UpdateChannel>,
+    pub pending_update: Signal<Option<UpdateInfo>>,
 }
 
 impl AppContext {

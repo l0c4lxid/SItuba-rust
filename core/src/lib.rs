@@ -6,6 +6,7 @@ pub mod error;
 pub mod export;
 pub mod models;
 pub mod screening;
+pub mod updater;
 
 pub use client::{
     SupabaseClient, BUCKET_AVATARS, BUCKET_MATERIALS, BUCKET_NEWS_IMAGES,
@@ -15,6 +16,10 @@ pub use error::{Error, Result};
 pub use models::{
     Answers, Material, MaterialInput, NewsInput, NewsPost, Profile, RegisterInput,
     RegistrationOption, Role, Screening, ScreeningInput, Session,
+};
+pub use updater::{
+    DownloadProgress, UpdateArtifact, UpdateChannel, UpdateCheckResult, UpdateInfo,
+    UpdateManifest,
 };
 
 /// Screenings page size, matching the Laravel list.

@@ -28,6 +28,7 @@ Lihat [`DECISIONS.md`](DECISIONS.md).
 | ADR-015 | In-app Berita & Testimoni module with Supabase Storage moderation |
 | ADR-016 | Self-contained Glassmorphism Hijau Puskesmas UI embedded in Rust |
 | ADR-017 | Android native bridges (WebView file picker, Geolocation, MediaStore Share Sheet, 64-bit split APK) |
+| ADR-018 | Multi-platform GitHub Actions release pipeline, update channels (`stable`/`beta`), and mandatory auto-updater |
 
 ---
 
@@ -83,19 +84,21 @@ Nilai status: `open`, `in progress`, `done`.
 | Native Android file picker, external URL intent, `.xlsx` Share Sheet & orientasi flipbook | done | `android_bridge.rs` (`MediaStore.Downloads` `is_pending` + `ClipData` Share chooser + `getExternalFilesDir` fallback, `open_external_url` JNI fallback, `set_landscape_fullscreen` JNI ke `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`) + `FileReader` picker di `components.rs` + `safe-area-inset` di `css.rs` |
 | Device GPS location capture | done | Izin `location` fine + `request_gps_location()` (`navigator.geolocation`) + tombol **"Ambil Lokasi GPS"** di `screenings.rs` |
 | Native Android mobile UI (`<= 900px`) | done | `shell.rs` + `css.rs` (Bottom Navigation Bar 5 tab per peran, *Menu Bottom Sheet*, App Bar dengan tombol kembali kontekstual, auto scroll-to-top) + `.mobile-card-list` di `screenings.rs`, `dashboard.rs`, `management.rs`, `partnerships.rs` + polish `news.rs`, `info.rs`, `materials.rs` |
-| Release keystore signing & QA perangkat fisik | open | Tambahkan `[android.signing]` (`.jks`) sebelum publikasi Play Store |
+| Release keystore signing & QA perangkat fisik | in progress | Pipeline CI signing release APK via GitHub Secrets (`ANDROID_KEYSTORE_*`) siap di `.github/workflows/release.yml`; QA fisik perangkat sebelum Play Store tetap diperlukan |
+| Multi-Platform CI/CD, Update Channels & Mandatory Auto-Updater | done | `.github/workflows/release.yml`, `.github/scripts/generate_manifest.py`, `scripts/build-android.sh`, `core/src/updater.rs`, `app/src/updater.rs`, `app/src/ui/update_modal.rs`, kartu channel di `profile.rs`, `FileProvider` + `install_apk_file` di `android_bridge.rs` |
 
 ---
 
 ## Inventaris Modul Aktif
 
-- **`core/src/`**: `auth.rs`, `client.rs`, `error.rs`, `export.rs`, `lib.rs`, `models.rs`, `screening.rs`
-- **`app/src/`**: `main.rs`, `config.rs`, `state.rs`, `android_bridge.rs` (`cfg(target_os = "android")`)
+- **`core/src/`**: `auth.rs`, `client.rs`, `error.rs`, `export.rs`, `lib.rs`, `models.rs`, `screening.rs`, `updater.rs`
+- **`app/src/`**: `main.rs`, `config.rs`, `state.rs`, `updater.rs`, `android_bridge.rs` (`cfg(target_os = "android")`)
 - **`app/src/ui/`**:
-  - `mod.rs`, `setup.rs`, `login.rs`, `register.rs`, `shell.rs`
+  - `mod.rs`, `setup.rs`, `login.rs`, `register.rs`, `shell.rs`, `update_modal.rs`
   - `dashboard.rs`, `screenings.rs`, `partnerships.rs`, `management.rs`
   - `news.rs`, `materials.rs`, `info.rs`, `profile.rs`
-  - `components.rs`, `icons.rs`, `css.rs` (serta aset `app/assets/situba-flipbook.js` & `app/assets/icon.png`)
+  - `components.rs`, `icons.rs`, `css.rs` (serta aset `app/assets/situba-flipbook.js`, `app/assets/icon.png`, `app/android-res/xml/update_file_paths.xml`)
+- **`.github/` & `scripts/`**: `.github/workflows/release.yml`, `.github/scripts/generate_manifest.py`, `scripts/build-android.ps1`, `scripts/build-android.sh`
 
 ---
 

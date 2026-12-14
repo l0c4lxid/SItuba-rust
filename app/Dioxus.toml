@@ -17,6 +17,7 @@ icon = ["assets/icon.png"]
 
 [android.raw]
 manifest = """
+<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 <queries>
     <intent>
         <action android:name="android.intent.action.VIEW" />
@@ -25,6 +26,10 @@ manifest = """
     <intent>
         <action android:name="android.intent.action.VIEW" />
         <data android:scheme="http" />
+    </intent>
+    <intent>
+        <action android:name="android.intent.action.VIEW" />
+        <data android:mimeType="application/vnd.android.package-archive" />
     </intent>
     <intent>
         <action android:name="android.intent.action.SEND" />

@@ -29,6 +29,9 @@ Istilah domain dari Laravel, artinya, serta nama simbolnya di Rust (`situba-core
 | Ekspor Excel Skrining | Unduhan `.xlsx` data skrining pasien di klien | `export::export_workbook`, `export::export_workbook_with_kaders` |
 | Berita & Testimoni | Artikel kegiatan & testimoni dengan moderasi publikasi | `NewsPost`, `NewsInput`, `BUCKET_NEWS_IMAGES`, `app/src/ui/news.rs` |
 | Registrasi Mandiri | Pendaftaran akun baru (`is_active = false`) dengan pilihan pembina | `RegisterInput`, `RegistrationOption`, `registration_options()`, `register.rs` |
+| Channel Update | Pilihan jalur rilis aplikasi (`stable` resmi / `beta` pratinjau) | `UpdateChannel` (`Stable`, `Beta`), `CHANNEL_BETA_TAG` (`channel-beta`) |
+| Manifest Rilis | Metadata versi terbaru, changelog, dan daftar artefak + SHA-256 per platform | `UpdateManifest`, `UpdateArtifact`, `UpdateInfo` (`situba_core::updater`) |
+| Popup Wajib Update | Modal pemblokir saat versi baru tersedia dengan unduhan & pasang in-app | `MandatoryUpdateModal` (`app/src/ui/update_modal.rs`), `apply_downloaded_update` |
 
 ## Screening answer keys
 

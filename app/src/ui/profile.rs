@@ -1,12 +1,14 @@
 use dioxus::prelude::*;
 use serde_json::json;
 use situba_core::auth::display_phone;
-use situba_core::BUCKET_AVATARS;
+use situba_core::updater::{current_platform_key, platform_label};
+use situba_core::{UpdateChannel, UpdateCheckResult, BUCKET_AVATARS};
 use uuid::Uuid;
 
 use crate::state::AppContext;
 use crate::ui::components::{initials, pick_file, Loading};
 use crate::ui::icons::{Icon, UiIcon};
+use crate::updater::{self, APP_VERSION};
 
 const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
 
@@ -436,6 +438,157 @@ pub fn ProfileView() -> Element {
                         }
                     }
                 }
+        }
+
+        AppUpdateChannelCard {}
+    }
+}
+
+#[component]
+fn AppUpdateChannelCard() -> Element {
+    let ctx = use_context::<AppContext>();
+    let current_channel = ctx.update_channel.cloned();
+    let mut checking = use_signal(|| false);
+    let mut status_ok = use_signal(|| None::<String>);
+    let mut status_err = use_signal(|| None::<String>);
+
+    let switch_ctx = ctx.clone();
+    let trigger_channel = move |next: UpdateChannel| {
+        if checking() {
+            return;
+        }
+        updater::save_update_channel(next);
+        switch_ctx.update_channel.clone().set(next);
+        status_ok.set(None);
+        status_err.set(None);
+        checking.set(true);
+
+        let ctx_inner = switch_ctx.clone();
+        let mut checking_s = checking;
+        let mut status_ok_s = status_ok;
+        let mut status_err_s = status_err;
+        spawn(async move {
+            match updater::check_and_sync_update(&ctx_inner).await {
+                Ok(UpdateCheckResult::UpToDate {
+                    current_version,
+                    channel,
+                }) => {
+                    status_ok_s.set(Some(format!(
+                        "Channel {} aktif. Aplikasi sudah menggunakan versi terbaru (v{current_version}).",
+                        channel.label()
+                    )));
+                }
+                Ok(UpdateCheckResult::UpdateAvailable(info)) => {
+                    status_ok_s.set(Some(format!(
+                        "Versi baru v{} ditemukan di channel {}.",
+                        info.latest_version,
+                        info.channel.label()
+                    )));
+                }
+                Err(err) => {
+                    status_err_s.set(Some(format!(
+                        "Channel {} disimpan, namun gagal memeriksa pembaruan: {err}",
+                        next.label()
+                    )));
+                }
+            }
+            checking_s.set(false);
+        });
+    };
+
+    let mut trigger_stable = trigger_channel.clone();
+    let mut trigger_beta = trigger_channel;
+
+    let check_ctx = ctx.clone();
+    let manual_check = move |_| {
+        if checking() {
+            return;
+        }
+        checking.set(true);
+        status_ok.set(None);
+        status_err.set(None);
+
+        let ctx_inner = check_ctx.clone();
+        spawn(async move {
+            match updater::check_and_sync_update(&ctx_inner).await {
+                Ok(UpdateCheckResult::UpToDate {
+                    current_version,
+                    channel,
+                }) => {
+                    status_ok.set(Some(format!(
+                        "Aplikasi sudah versi terbaru (v{current_version}, channel {}).",
+                        channel.label()
+                    )));
+                }
+                Ok(UpdateCheckResult::UpdateAvailable(info)) => {
+                    status_ok.set(Some(format!(
+                        "Versi baru v{} tersedia pada channel {}.",
+                        info.latest_version,
+                        info.channel.label()
+                    )));
+                }
+                Err(err) => {
+                    status_err.set(Some(err));
+                }
+            }
+            checking.set(false);
+        });
+    };
+
+    rsx! {
+        div { class: "glass-card", style: "margin-top:20px;",
+            div { class: "card-head", style: "justify-content:flex-start;align-items:center;",
+                div { class: "stat-icon-box", UiIcon { icon: Icon::Refresh, size: 21 } }
+                div {
+                    h3 { class: "card-title", "Pembaruan & Channel Aplikasi" }
+                    p { class: "card-sub",
+                        "Versi terpasang v{APP_VERSION} • {platform_label(current_platform_key())}"
+                    }
+                }
+            }
+
+            if let Some(msg) = status_ok() {
+                div { class: "alert alert-info", style: "margin-bottom:14px;",
+                    UiIcon { icon: Icon::CheckDouble, size: 17 }
+                    span { "{msg}" }
+                }
+            }
+            if let Some(err) = status_err() {
+                div { class: "alert alert-error", style: "margin-bottom:14px;",
+                    UiIcon { icon: Icon::Alert, size: 17 }
+                    span { "{err}" }
+                }
+            }
+
+            div { class: "channel-row",
+                div { class: "channel-switch",
+                    button {
+                        r#type: "button",
+                        class: if current_channel == UpdateChannel::Stable { "channel-btn active" } else { "channel-btn" },
+                        disabled: checking(),
+                        onclick: move |_| trigger_stable(UpdateChannel::Stable),
+                        div { class: "channel-btn-title", "Stable (Direkomendasikan)" }
+                        div { class: "channel-btn-sub", "Rilis resmi yang telah teruji untuk penggunaan lapangan." }
+                    }
+                    button {
+                        r#type: "button",
+                        class: if current_channel == UpdateChannel::Beta { "channel-btn active" } else { "channel-btn" },
+                        disabled: checking(),
+                        onclick: move |_| trigger_beta(UpdateChannel::Beta),
+                        div { class: "channel-btn-title", "Beta (Fitur Awal)" }
+                        div { class: "channel-btn-sub", "Mendapat pratinjau pembaruan dan perbaikan lebih cepat." }
+                    }
+                }
+
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    disabled: checking(),
+                    onclick: manual_check,
+                    UiIcon { icon: Icon::Refresh, size: 16 }
+                    span { if checking() { "Memeriksa…" } else { "Cek Pembaruan Sekarang" } }
+                }
+            }
         }
     }
 }

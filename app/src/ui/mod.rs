@@ -13,6 +13,7 @@ mod register;
 mod screenings;
 mod setup;
 mod shell;
+mod update_modal;
 
 pub use css::CSS;
 pub use setup::SetupScreen;
@@ -33,10 +34,11 @@ pub fn Root() -> Element {
 
     let mut show_register = use_signal(|| false);
     let mut auth_notice = use_signal(|| None::<String>);
+    let pending_update = ctx.pending_update.cloned();
 
-    if ctx.session.cloned().is_none() {
+    let content = if ctx.session.cloned().is_none() {
         if show_register() {
-            return rsx! {
+            rsx! {
                 register::Register {
                     on_back: move |_| show_register.set(false),
                     on_registered: move |msg| {
@@ -44,33 +46,41 @@ pub fn Root() -> Element {
                         show_register.set(false);
                     },
                 }
-            };
+            }
+        } else {
+            rsx! {
+                login::Login {
+                    auth_notice: auth_notice(),
+                    on_register: move |_| {
+                        auth_notice.set(None);
+                        show_register.set(true);
+                    },
+                    on_success: move |_| {
+                        auth_notice.set(None);
+                        boot.restart();
+                    },
+                }
+            }
         }
-        return rsx! {
-            login::Login {
-                auth_notice: auth_notice(),
-                on_register: move |_| {
-                    auth_notice.set(None);
-                    show_register.set(true);
-                },
-                on_success: move |_| {
-                    auth_notice.set(None);
-                    boot.restart();
-                },
-            }
-        };
-    }
+    } else {
+        match boot.cloned() {
+            None | Some(Boot::LoggedOut) => rsx! { FullPageLoading {} },
+            Some(Boot::Ready) => rsx! { shell::Shell {} },
+            Some(Boot::Error(message)) => rsx! {
+                BootError {
+                    message,
+                    on_retry: move |_| boot.restart(),
+                    on_logout: move |_| ctx.sign_out_local(),
+                }
+            },
+        }
+    };
 
-    match boot.cloned() {
-        None | Some(Boot::LoggedOut) => rsx! { FullPageLoading {} },
-        Some(Boot::Ready) => rsx! { shell::Shell {} },
-        Some(Boot::Error(message)) => rsx! {
-            BootError {
-                message,
-                on_retry: move |_| boot.restart(),
-                on_logout: move |_| ctx.sign_out_local(),
-            }
-        },
+    rsx! {
+        {content}
+        if let Some(update_info) = pending_update {
+            update_modal::MandatoryUpdateModal { info: update_info }
+        }
     }
 }
 

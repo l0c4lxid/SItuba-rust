@@ -1,0 +1,439 @@
+name: Release Multi-Platform SITUBA
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0 or v0.2.0-beta.1). Leave blank to derive from Cargo.toml."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Validate Version & Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      android_version_code: ${{ steps.meta.outputs.android_version_code }}
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.tag || github.ref }}
+
+      - name: Parse Cargo.toml & validate tag
+        id: meta
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+
+          with open("Cargo.toml", "r", encoding="utf-8") as f:
+              cargo = f.read()
+          m = re.search(r'(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"', cargo)
+          if not m:
+              raise SystemExit("Cannot find [workspace.package].version in Cargo.toml")
+          cargo_ver = m.group(1).strip().lstrip("vV")
+
+          event_name = os.environ["GITHUB_EVENT_NAME"]
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          ref_name = os.environ["GITHUB_REF_NAME"].strip()
+
+          if event_name == "workflow_dispatch":
+              tag = input_tag if input_tag else f"v{cargo_ver}"
+          else:
+              tag = ref_name
+
+          tag_ver = tag.lstrip("vV")
+          if tag_ver != cargo_ver:
+              raise SystemExit(
+                  f"Version mismatch: tag '{tag}' ({tag_ver}) != Cargo.toml version '{cargo_ver}'. "
+                  "Update Cargo.toml version before tagging."
+              )
+
+          sm = re.match(r'^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$', cargo_ver)
+          if not sm:
+              raise SystemExit(f"Invalid SemVer in Cargo.toml: {cargo_ver}")
+          major, minor, patch = int(sm.group(1)), int(sm.group(2)), int(sm.group(3))
+          pre = sm.group(4)
+
+          if pre:
+              channel = "beta"
+              is_prerelease = "true"
+              offset = 1
+              for part in reversed(pre.split(".")):
+                  if part.isdigit():
+                      offset = max(1, min(98, int(part)))
+                      break
+          else:
+              channel = "stable"
+              is_prerelease = "false"
+              offset = 99
+
+          version_code = major * 1_000_000 + minor * 10_000 + patch * 100 + offset
+          commit_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+
+          prev_tag = ""
+          try:
+              prev_tag = subprocess.check_output(
+                  ["git", "describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD^"],
+                  text=True,
+                  stderr=subprocess.DEVNULL,
+              ).strip()
+          except subprocess.CalledProcessError:
+              pass
+
+          if prev_tag:
+              notes = subprocess.check_output(
+                  ["git", "log", f"{prev_tag}..HEAD", "--pretty=format:- %s (%h)"],
+                  text=True,
+              ).strip()
+          else:
+              notes = subprocess.check_output(
+                  ["git", "log", "-n", "15", "--pretty=format:- %s (%h)"],
+                  text=True,
+              ).strip()
+
+          if not notes:
+              notes = f"- Rilis SITUBA v{cargo_ver}"
+
+          with open("release-notes.md", "w", encoding="utf-8") as nf:
+              nf.write(notes + "\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"version={cargo_ver}\n")
+              out.write(f"channel={channel}\n")
+              out.write(f"is_prerelease={is_prerelease}\n")
+              out.write(f"android_version_code={version_code}\n")
+              out.write(f"commit_sha={commit_sha}\n")
+          PY
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+
+      - name: Upload release notes artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  build-windows:
+    name: Build Windows (x86_64)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Windows release binary
+        shell: pwsh
+        run: |
+          cargo build --release -p situba
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $exeName = "situba-v${{ needs.prepare.outputs.version }}-windows-x86_64.exe"
+          Copy-Item "target/release/situba.exe" "dist/$exeName" -Force
+          Compress-Archive -Path "dist/$exeName" -DestinationPath "dist/situba-v${{ needs.prepare.outputs.version }}-windows-x86_64.zip" -Force
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*
+
+  build-linux:
+    name: Build Linux (x86_64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Install Linux GTK / WebKit2GTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            pkg-config
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Linux release binary
+        run: |
+          cargo build --release -p situba
+          mkdir -p dist
+          BIN_NAME="situba-v${{ needs.prepare.outputs.version }}-linux-x86_64"
+          cp "target/release/situba" "dist/$BIN_NAME"
+          chmod +x "dist/$BIN_NAME"
+          tar -C dist -czf "dist/${BIN_NAME}.tar.gz" "$BIN_NAME"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist/*
+
+  build-macos:
+    name: Build macOS (Apple Silicon & Intel)
+    needs: prepare
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rust_target: aarch64-apple-darwin
+            arch_slug: aarch64
+          - rust_target: x86_64-apple-darwin
+            arch_slug: x86_64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.rust_target }}
+
+      - name: Build & bundle macOS .app
+        run: |
+          cargo build --release -p situba --target "${{ matrix.rust_target }}"
+          APP_DIR="dist/SITUBA.app"
+          mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+          cp "target/${{ matrix.rust_target }}/release/situba" "$APP_DIR/Contents/MacOS/situba"
+          chmod +x "$APP_DIR/Contents/MacOS/situba"
+          cat > "$APP_DIR/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key>
+            <string>situba</string>
+            <key>CFBundleIdentifier</key>
+            <string>id.go.situba.app</string>
+            <key>CFBundleName</key>
+            <string>SITUBA</string>
+            <key>CFBundleDisplayName</key>
+            <string>SITUBA</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${{ needs.prepare.outputs.version }}</string>
+            <key>CFBundleVersion</key>
+            <string>${{ needs.prepare.outputs.version }}</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>11.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          ZIP_NAME="situba-v${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch_slug }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "dist/$ZIP_NAME"
+          rm -rf "$APP_DIR"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch_slug }}
+          path: dist/*.zip
+
+  build-android:
+    name: Build Android (${{ matrix.abi }})
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-linux-android
+            abi: arm64-v8a
+          - target: x86_64-linux-android
+            abi: x86_64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Validate Android signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Secret $var belum dikonfigurasi di repository GitHub Secrets."
+              exit 1
+            fi
+          done
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK & NDK 27.2.12479018
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 35 & NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Setup Rust & Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android-${{ matrix.target }}
+
+      - name: Install dioxus-cli 0.7.12
+        run: |
+          if ! command -v cargo-binstall >/dev/null 2>&1; then
+            curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          fi
+          cargo binstall -y dioxus-cli@0.7.12 || cargo install dioxus-cli --version 0.7.12 --locked
+
+      - name: Build & sign Android APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          ANDROID_VERSION_NAME: ${{ needs.prepare.outputs.version }}
+          ANDROID_VERSION_CODE: ${{ needs.prepare.outputs.android_version_code }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > /tmp/situba-release.jks
+          export ANDROID_KEYSTORE_PATH="/tmp/situba-release.jks"
+          export OUTPUT_APK="$GITHUB_WORKSPACE/dist/situba-v${{ needs.prepare.outputs.version }}-android-${{ matrix.abi }}.apk"
+          chmod +x scripts/build-android.sh
+          bash scripts/build-android.sh "${{ matrix.target }}"
+          rm -f /tmp/situba-release.jks
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.abi }}
+          path: dist/*.apk
+
+  publish:
+    name: Publish GitHub Release & Update Channels
+    needs: [prepare, build-windows, build-linux, build-macos, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: raw-artifacts
+
+      - name: Collect assets & generate manifest.json
+        run: |
+          mkdir -p release-assets
+          find raw-artifacts -type f ! -name "release-notes.md" -exec cp -f {} release-assets/ \;
+          NOTES_FILE="$(find raw-artifacts -type f -name 'release-notes.md' | head -n 1)"
+          python3 .github/scripts/generate_manifest.py \
+            --version "${{ needs.prepare.outputs.version }}" \
+            --channel "${{ needs.prepare.outputs.channel }}" \
+            --repo "${{ github.repository }}" \
+            --tag "${{ needs.prepare.outputs.tag }}" \
+            --assets-dir release-assets \
+            --output-manifest release-assets/manifest.json \
+            --output-sums release-assets/SHA256SUMS.txt \
+            --notes-file "$NOTES_FILE"
+          ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          NOTES_FILE="$(find raw-artifacts -type f -name 'release-notes.md' | head -n 1)"
+          PRERELEASE_FLAG=""
+          if [[ "${{ needs.prepare.outputs.is_prerelease }}" == "true" ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "SITUBA $TAG" --notes-file "$NOTES_FILE" $PRERELEASE_FLAG
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "SITUBA $TAG" \
+              --notes-file "$NOTES_FILE" \
+              --target "${{ needs.prepare.outputs.commit_sha }}" \
+              $PRERELEASE_FLAG
+          fi
+
+      - name: Update rolling channel-beta manifest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f channel-beta "${{ needs.prepare.outputs.commit_sha }}"
+          git push -f origin channel-beta
+          if gh release view channel-beta >/dev/null 2>&1; then
+            gh release upload channel-beta release-assets/manifest.json release-assets/SHA256SUMS.txt --clobber
+            gh release edit channel-beta \
+              --title "SITUBA Beta Channel (${{ needs.prepare.outputs.tag }})" \
+              --notes "Manifest rolling untuk pengguna channel Beta. Versi aktif: ${{ needs.prepare.outputs.tag }}." \
+              --prerelease
+          else
+            gh release create channel-beta release-assets/manifest.json release-assets/SHA256SUMS.txt \
+              --title "SITUBA Beta Channel (${{ needs.prepare.outputs.tag }})" \
+              --notes "Manifest rolling untuk pengguna channel Beta. Versi aktif: ${{ needs.prepare.outputs.tag }}." \
+              --prerelease
+          fi
