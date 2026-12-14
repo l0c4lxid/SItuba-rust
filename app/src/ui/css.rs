@@ -38,12 +38,19 @@ pub const CSS: &str = r#"
 
 * { box-sizing: border-box; }
 
-html, body {
+html {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  overflow-x: clip;
+  overscroll-behavior-y: none;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
   background-color: var(--glass-bg);
   background-image:
@@ -2274,48 +2281,109 @@ body.flipbook-fs-open .mobile-sheet-backdrop {
   .update-platform-tag { margin-left: 0; width: 100%; }
 }
 
-/* --------------------------------------- Pull-to-Refresh & SweetAlert2 Modals */
-#situba-ptr-pill {
+/* --------------------------------------- Pull-to-Refresh (AirDrop Liquid) & SweetAlert2 Modals */
+#situba-ptr-drop {
   position: fixed;
-  top: max(10px, env(safe-area-inset-top));
+  top: env(safe-area-inset-top);
   left: 50%;
+  width: 140px;
+  height: 130px;
+  transform: translateX(-50%);
   z-index: 9400;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  box-shadow: 0 10px 28px rgba(6, 78, 59, 0.18);
-  color: #065f46;
-  font-size: 12.5px;
-  font-weight: 700;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, -64px);
-  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  transition: opacity 0.2s ease;
 }
-#situba-ptr-pill.is-visible {
+#situba-ptr-drop.is-visible {
   transition: none;
 }
-#situba-ptr-pill.is-refreshing {
-  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+#situba-ptr-drop.is-refreshing {
+  transition: opacity 0.22s ease;
+}
+#situba-ptr-svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 8px 18px rgba(5, 150, 105, 0.28));
+}
+.ptr-drop-path {
+  transition: opacity 0.22s ease;
+}
+.ptr-orb {
+  position: absolute;
+  left: 50%;
+  top: 24px;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%) scale(0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 32% 28%, #6ee7b7 0%, #10b981 55%, #059669 100%);
+  box-shadow: 0 8px 22px rgba(5, 150, 105, 0.34), inset 0 1.5px 2px rgba(255, 255, 255, 0.5);
+  color: #ffffff;
+  transition: top 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#situba-ptr-drop.is-visible:not(.is-refreshing) .ptr-orb {
+  transition: none;
+}
+.ptr-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 999px;
+  border: 2px solid rgba(16, 185, 129, 0.55);
+  opacity: 0;
+  pointer-events: none;
+}
+#situba-ptr-drop.is-ready .ptr-ring-1,
+#situba-ptr-drop.is-refreshing .ptr-ring-1 {
+  animation: ptrAirDropRing 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+#situba-ptr-drop.is-ready .ptr-ring-2,
+#situba-ptr-drop.is-refreshing .ptr-ring-2 {
+  animation: ptrAirDropRing 1.35s cubic-bezier(0.16, 1, 0.3, 1) 0.55s infinite;
+}
+@keyframes ptrAirDropRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
 }
 .ptr-icon {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #059669;
+  color: #ffffff;
 }
 .ptr-icon.ptr-spinning {
-  animation: ptrSpin 0.8s linear infinite;
+  animation: ptrSpin 0.85s linear infinite;
 }
 @keyframes ptrSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+.ptr-caption {
+  position: absolute;
+  left: 50%;
+  top: 62px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(16, 185, 129, 0.26);
+  box-shadow: 0 6px 16px rgba(6, 78, 59, 0.14);
+  color: #065f46;
+  font-size: 11px;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .swal-backdrop {
