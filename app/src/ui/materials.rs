@@ -28,7 +28,12 @@ pub fn Materials() -> Element {
     let mut deleting_id = use_signal(|| None::<Uuid>);
 
     let mut current_page = use_signal(|| 0usize);
-    let mut zoomed = use_signal(|| false);
+    let mut zoom_pct = use_signal(|| 100u32);
+    let mut fullscreen = use_signal(|| false);
+    let mut spread_mode = use_signal(|| !cfg!(target_os = "android"));
+    let mut flip_dir = use_signal(|| "");
+    let mut flip_seq = use_signal(|| 0u64);
+    let mut swipe_start_x = use_signal(|| None::<f64>);
 
     let data_client = ctx.client.clone();
     let data_token = token.clone();
@@ -215,7 +220,16 @@ pub fn Materials() -> Element {
                         span { "Buku Panduan Kader" }
                     }
                     p { class: "card-sub",
-                        "Gunakan tombol navigasi halaman untuk membalik lembar balik, atau unduh berkas PDF lengkap."
+                        "Klik tepi buku, tombol panah, atau geser (swipe) untuk membalik halaman lembar balik."
+                    }
+                }
+                if matches!(data.cloned(), Some(Ok(ref items)) if items.iter().any(|m| m.kind == "page")) {
+                    button {
+                        class: "btn btn-dark",
+                        r#type: "button",
+                        onclick: move |_| fullscreen.set(!fullscreen()),
+                        UiIcon { icon: Icon::BookOpen, size: 16 }
+                        span { if fullscreen() { "Keluar Layar Penuh" } else { "Layar Penuh" } }
                     }
                 }
             }
@@ -318,81 +332,211 @@ pub fn Materials() -> Element {
                 let pages: Vec<&Material> = items.iter().filter(|m| m.kind == "page").collect();
                 let page_count = pages.len();
                 let active_idx = if page_count == 0 { 0 } else { current_page().min(page_count - 1) };
+                let is_spread = spread_mode() && page_count > 1;
+                let (left_idx, right_idx) = spread_pair(active_idx, page_count, is_spread);
+                let has_prev = left_idx > 0;
+                let has_next = right_idx.unwrap_or(left_idx) + 1 < page_count;
+
+                let go_prev = move || {
+                    if !has_prev || page_count == 0 {
+                        return;
+                    }
+                    let next_idx = prev_page_idx(left_idx, is_spread);
+                    current_page.set(next_idx);
+                    flip_dir.set("prev");
+                    flip_seq.set(flip_seq() + 1);
+                };
+                let go_next = move || {
+                    if !has_next || page_count == 0 {
+                        return;
+                    }
+                    let next_idx = next_page_idx(left_idx, right_idx, page_count, is_spread);
+                    current_page.set(next_idx);
+                    flip_dir.set("next");
+                    flip_seq.set(flip_seq() + 1);
+                };
+
+                let page_badge = match right_idx {
+                    Some(r) => format!("Hal. {}–{} / {page_count}", left_idx + 1, r + 1),
+                    None => format!("Hal. {} / {page_count}", left_idx + 1),
+                };
+                let frame_anim_class = match flip_dir() {
+                    "next" => "flip-anim-next",
+                    "prev" => "flip-anim-prev",
+                    _ => "",
+                };
+                let scale_factor = zoom_pct() as f64 / 100.0;
+                let stage_class = if fullscreen() {
+                    "flip-stage is-fullscreen"
+                } else {
+                    "flip-stage"
+                };
+                let frame_class = if right_idx.is_some() {
+                    format!("flip-book-frame is-spread {frame_anim_class}")
+                } else {
+                    format!("flip-book-frame {frame_anim_class}")
+                };
 
                 rsx! {
                     if !pages.is_empty() {
-                        div { class: "flip-stage",
-                            div { class: "flip-toolbar",
-                                div { style: "display:flex;align-items:center;gap:10px;",
-                                    UiIcon { icon: Icon::BookOpen, size: 18 }
-                                    span { style: "font-weight:700;font-size:14px;",
-                                        "Lembar Balik · Halaman {active_idx + 1} / {page_count}"
-                                    }
-                                    span { style: "font-size:12px;color:#9ca3af;", "— {pages[active_idx].title}" }
+                        div {
+                            class: "{stage_class}",
+                            tabindex: "0",
+                            onkeydown: move |e| match e.key() {
+                                Key::ArrowRight => go_next(),
+                                Key::ArrowLeft => go_prev(),
+                                Key::Escape if fullscreen() => fullscreen.set(false),
+                                _ => {}
+                            },
+
+                            div { class: "flip-pill-wrap",
+                                div { style: "display:flex;align-items:center;gap:8px;",
+                                    UiIcon { icon: Icon::BookOpen, size: 17 }
+                                    span { style: "font-weight:700;font-size:13px;", "Lembar Balik TBC" }
+                                    span { style: "font-size:12px;color:#9ca3af;", "— {pages[left_idx].title}" }
                                 }
-                                div { class: "toolbar",
+
+                                div { class: "flip-pill-bar",
                                     button {
-                                        class: "btn btn-sm",
+                                        class: "flip-pill-btn",
                                         r#type: "button",
-                                        disabled: active_idx == 0,
-                                        onclick: move |_| current_page.set(active_idx.saturating_sub(1)),
-                                        UiIcon { icon: Icon::ArrowLeft, size: 14 }
-                                        span { "Sebelumnya" }
+                                        title: "Halaman sebelumnya",
+                                        disabled: !has_prev,
+                                        onclick: move |_| go_prev(),
+                                        UiIcon { icon: Icon::ArrowLeft, size: 16 }
                                     }
+                                    span { class: "flip-pill-label", "{page_badge}" }
                                     button {
-                                        class: "btn btn-sm",
+                                        class: "flip-pill-btn",
                                         r#type: "button",
-                                        disabled: active_idx + 1 >= page_count,
-                                        onclick: move |_| current_page.set((active_idx + 1).min(page_count - 1)),
-                                        span { "Berikutnya" }
-                                        UiIcon { icon: Icon::ArrowRight, size: 14 }
+                                        title: "Halaman berikutnya",
+                                        disabled: !has_next,
+                                        onclick: move |_| go_next(),
+                                        UiIcon { icon: Icon::ArrowRight, size: 16 }
                                     }
+
+                                    span { class: "flip-pill-sep" }
+
                                     button {
-                                        class: "btn btn-sm",
+                                        class: "flip-pill-btn",
                                         r#type: "button",
-                                        onclick: move |_| zoomed.set(!zoomed()),
-                                        if zoomed() { "Normal" } else { "Perbesar" }
+                                        title: "Perkecil",
+                                        disabled: zoom_pct() <= 100,
+                                        onclick: move |_| zoom_pct.set(zoom_pct().saturating_sub(25).max(100)),
+                                        "−"
                                     }
-                                    if let Some(resolved) = ctx.client.resolve_material_url(&pages[active_idx].url, pages[active_idx].storage_path.as_deref()) {
-                                        button {
-                                            class: "btn btn-sm btn-primary",
-                                            r#type: "button",
-                                            onclick: {
-                                                let mut open = try_open.clone();
-                                                move |_| open(resolved.clone())
-                                            },
-                                            UiIcon { icon: Icon::ExternalLink, size: 14 }
-                                            span { "Buka" }
+                                    span { class: "flip-pill-zoom", "{zoom_pct()}%" }
+                                    button {
+                                        class: "flip-pill-btn",
+                                        r#type: "button",
+                                        title: "Perbesar",
+                                        disabled: zoom_pct() >= 200,
+                                        onclick: move |_| zoom_pct.set((zoom_pct() + 25).min(200)),
+                                        "+"
+                                    }
+
+                                    span { class: "flip-pill-sep" }
+
+                                    button {
+                                        class: if spread_mode() { "flip-pill-chip active" } else { "flip-pill-chip" },
+                                        r#type: "button",
+                                        title: "Ganti tampilan 1 atau 2 halaman",
+                                        onclick: move |_| spread_mode.set(!spread_mode()),
+                                        if spread_mode() { "2 Hal" } else { "1 Hal" }
+                                    }
+
+                                    button {
+                                        class: "flip-pill-btn",
+                                        r#type: "button",
+                                        title: if fullscreen() { "Keluar layar penuh" } else { "Layar penuh" },
+                                        onclick: move |_| fullscreen.set(!fullscreen()),
+                                        if fullscreen() {
+                                            UiIcon { icon: Icon::Close, size: 15 }
+                                        } else {
+                                            UiIcon { icon: Icon::ExternalLink, size: 15 }
                                         }
                                     }
-                                    if is_pemda {
+                                }
+
+                                if is_pemda {
+                                    div { class: "toolbar",
                                         button {
                                             class: "btn btn-sm btn-danger",
                                             r#type: "button",
-                                            disabled: deleting_id() == Some(pages[active_idx].id),
+                                            disabled: deleting_id() == Some(pages[left_idx].id),
                                             onclick: {
-                                                let id = pages[active_idx].id;
-                                                let sp = pages[active_idx].storage_path.clone();
-                                                let t = pages[active_idx].title.clone();
+                                                let id = pages[left_idx].id;
+                                                let sp = pages[left_idx].storage_path.clone();
+                                                let t = pages[left_idx].title.clone();
                                                 let mut del = delete_item.clone();
                                                 move |_| del(id, sp.clone(), t.clone())
                                             },
-                                            if deleting_id() == Some(pages[active_idx].id) { "Menghapus…" } else { "Hapus" }
+                                            if deleting_id() == Some(pages[left_idx].id) { "Menghapus…" } else { "Hapus Hal." }
                                         }
                                     }
                                 }
                             }
 
-                            div { class: "flip-viewport",
-                                if let Some(resolved) = ctx.client.resolve_material_url(&pages[active_idx].url, pages[active_idx].storage_path.as_deref()) {
-                                    img {
-                                        class: if zoomed() { "flip-image zoomed" } else { "flip-image" },
-                                        src: "{resolved}",
-                                        alt: "{pages[active_idx].title}",
+                            div {
+                                class: "flip-book-viewport",
+                                onpointerdown: move |e| {
+                                    swipe_start_x.set(Some(e.client_coordinates().x));
+                                },
+                                onpointerup: move |e| {
+                                    if let Some(start_x) = swipe_start_x() {
+                                        let dx = e.client_coordinates().x - start_x;
+                                        swipe_start_x.set(None);
+                                        if dx <= -45.0 {
+                                            go_next();
+                                        } else if dx >= 45.0 {
+                                            go_prev();
+                                        }
                                     }
-                                } else {
-                                    div { style: "color:#9ca3af;text-align:center;",
-                                        "Tautan gambar halaman ini tidak valid atau belum tersedia."
+                                },
+
+                                div {
+                                    key: "{flip_seq()}",
+                                    class: "{frame_class}",
+                                    style: "transform: scale({scale_factor:.2});",
+
+                                    if let Some(r_idx) = right_idx {
+                                        div {
+                                            class: "flip-sheet flip-sheet-left",
+                                            title: "Klik untuk halaman sebelumnya",
+                                            onclick: move |_| go_prev(),
+                                            if let Some(url) = ctx.client.resolve_material_url(&pages[left_idx].url, pages[left_idx].storage_path.as_deref()) {
+                                                img { src: "{url}", alt: "{pages[left_idx].title}", draggable: false }
+                                            }
+                                            span { class: "flip-page-num", "{left_idx + 1}" }
+                                        }
+                                        div {
+                                            class: "flip-sheet flip-sheet-right",
+                                            title: "Klik untuk halaman berikutnya",
+                                            onclick: move |_| go_next(),
+                                            if let Some(url) = ctx.client.resolve_material_url(&pages[r_idx].url, pages[r_idx].storage_path.as_deref()) {
+                                                img { src: "{url}", alt: "{pages[r_idx].title}", draggable: false }
+                                            }
+                                            span { class: "flip-page-num", "{r_idx + 1}" }
+                                        }
+                                    } else {
+                                        div {
+                                            class: "flip-sheet flip-sheet-single",
+                                            if let Some(url) = ctx.client.resolve_material_url(&pages[left_idx].url, pages[left_idx].storage_path.as_deref()) {
+                                                img {
+                                                    src: "{url}",
+                                                    alt: "{pages[left_idx].title}",
+                                                    draggable: false,
+                                                    onclick: move |_| {
+                                                        if has_next {
+                                                            go_next();
+                                                        } else if has_prev {
+                                                            go_prev();
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                            span { class: "flip-page-num", "{left_idx + 1} / {page_count}" }
+                                        }
                                     }
                                 }
                             }
@@ -401,11 +545,17 @@ pub fn Materials() -> Element {
                                 for (idx, p) in pages.iter().enumerate() {
                                     if let Some(thumb_url) = ctx.client.resolve_material_url(&p.url, p.storage_path.as_deref()) {
                                         button {
-                                            class: if idx == active_idx { "flip-thumb-btn active" } else { "flip-thumb-btn" },
+                                            key: "{p.id}",
+                                            class: if idx == left_idx || right_idx == Some(idx) { "flip-thumb-btn active" } else { "flip-thumb-btn" },
                                             r#type: "button",
                                             title: "{p.title}",
-                                            onclick: move |_| current_page.set(idx),
+                                            onclick: move |_| {
+                                                flip_dir.set(if idx >= left_idx { "next" } else { "prev" });
+                                                flip_seq.set(flip_seq() + 1);
+                                                current_page.set(idx);
+                                            },
                                             img { src: "{thumb_url}", alt: "{p.title}", loading: "lazy" }
+                                            span { class: "flip-thumb-num", "{idx + 1}" }
                                         }
                                     }
                                 }
@@ -439,6 +589,18 @@ pub fn Materials() -> Element {
                                                         }
                                                     }
                                                     div { class: "toolbar",
+                                                        if !pages.is_empty() {
+                                                            button {
+                                                                class: "btn btn-sm btn-primary",
+                                                                r#type: "button",
+                                                                onclick: move |_| {
+                                                                    current_page.set(0);
+                                                                    fullscreen.set(true);
+                                                                },
+                                                                UiIcon { icon: Icon::BookOpen, size: 14 }
+                                                                span { "Buka Lembar Balik ({page_count} Hal)" }
+                                                            }
+                                                        }
                                                         if let Some(url) = resolved {
                                                             button {
                                                                 class: "btn btn-sm btn-danger",
@@ -492,5 +654,45 @@ pub fn Materials() -> Element {
                 }
             }
         }
+    }
+}
+
+fn spread_pair(idx: usize, count: usize, spread: bool) -> (usize, Option<usize>) {
+    if count == 0 {
+        return (0, None);
+    }
+    let clamped = idx.min(count - 1);
+    if !spread || clamped == 0 {
+        return (clamped, None);
+    }
+    // Inner spread pairs: (1,2), (3,4), ... leaving cover (0) solo like HTMLFlipBook showCover=true.
+    let left = if clamped % 2 == 1 { clamped } else { clamped - 1 };
+    let right = if left + 1 < count { Some(left + 1) } else { None };
+    (left, right)
+}
+
+fn prev_page_idx(left_idx: usize, spread: bool) -> usize {
+    if !spread {
+        return left_idx.saturating_sub(1);
+    }
+    if left_idx <= 1 {
+        0
+    } else {
+        left_idx - 2
+    }
+}
+
+fn next_page_idx(left_idx: usize, right_idx: Option<usize>, count: usize, spread: bool) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    if !spread {
+        return (left_idx + 1).min(count - 1);
+    }
+    if left_idx == 0 {
+        1.min(count - 1)
+    } else {
+        let cur_end = right_idx.unwrap_or(left_idx);
+        (cur_end + 1).min(count - 1)
     }
 }
