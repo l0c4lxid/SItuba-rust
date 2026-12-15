@@ -1,6 +1,6 @@
 # SITUBA native rewrite — port map
 
-**Update terakhir:** 2026-12-14  
+**Update terakhir:** 2026-12-15  
 **Goal:** Aplikasi native mandiri berbasis Rust (Dioxus 0.7 + Supabase) untuk **Windows desktop dan Android** yang menjalankan alur kerja SITUBA lintas 4 peran (**Pemda**, **Puskesmas**, **Kelurahan**, **Kader**) dengan desain *"Glassmorphism Hijau Puskesmas"*. Tanpa runtime Laravel dan tanpa integrasi WhatsApp.
 
 Aplikasi Laravel di `../SItuba` hanya sebagai referensi historis. Seluruh kode aktif berada di root `d:\Coding\SItuba-rust` bersama `supabase/`. Lihat [`AGENTS.md`](AGENTS.md) untuk panduan cepat AI chat baru dan aturan wajib update `.md`.
@@ -44,6 +44,7 @@ Nilai status: `open`, `in progress`, `done`.
 | `supabase/migrations/0002_roles_and_rls.sql` | done | Multi-role RLS (`pemda`, `puskesmas`, `kelurahan`, `kader`) |
 | `supabase/migrations/0003_storage_and_media.sql` | done | Buckets (`materials`, `screening-photos`, `avatars`) + RLS |
 | `supabase/migrations/0004_full_feature_parity.sql` | done | `pending_supervisor_id`, RPC `registration_options()`, `handle_new_user_registration()`, `news_posts`, `news-images`, anti-recursion RLS helpers |
+| `supabase/migrations/0005_security_and_relation_hardening.sql` | done (pending apply live DB) | Enforce `is_active` di RLS/trigger (`private.current_user_is_active()`), kunci `INSERT` skrining ke `kader`, cascade `sync_kelurahan_kaders_supervisor()`, & validasi relasi registrasi |
 | `supabase/seed.sql` | done | Demo Pemda, Puskesmas Nusukan, Kelurahan Nusukan, Kader & skrining |
 | `core/` (`situba-core`) | done | Auth, PostgREST, RPC, Storage client, models, screening rules, XLSX export |
 | `app/` shell | done | Config resolution, session persistence, login, register, navigation shell |

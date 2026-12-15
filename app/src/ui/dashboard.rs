@@ -2,7 +2,7 @@ use chrono::{DateTime, Datelike, Utc};
 use dioxus::prelude::*;
 use situba_core::screening::{is_suspect, symptom_count, unique_patient_count};
 use situba_core::{Profile, Role, Screening};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 use crate::state::AppContext;
@@ -108,10 +108,21 @@ fn DashboardBody(
     let this_month = this_month_rows.len();
     let suspect_this_month = this_month_rows.iter().filter(|s| is_suspect(s)).count();
 
+    let binaan_kel_ids: HashSet<Uuid> = profiles
+        .iter()
+        .filter(|p| p.role == Role::Kelurahan && p.supervisor_id == Some(my_id))
+        .map(|p| p.id)
+        .collect();
     let kader_count = match role {
         Role::Puskesmas => profiles
             .iter()
-            .filter(|p| p.role == Role::Kader && p.supervisor_id == Some(my_id))
+            .filter(|p| {
+                p.role == Role::Kader
+                    && match p.kelurahan_user_id {
+                        Some(kid) => binaan_kel_ids.contains(&kid),
+                        None => p.supervisor_id == Some(my_id),
+                    }
+            })
             .count(),
         Role::Kelurahan => profiles
             .iter()
@@ -122,10 +133,7 @@ fn DashboardBody(
     };
     let active_users = profiles.iter().filter(|p| p.is_active).count();
     let inactive_users = profiles.len().saturating_sub(active_users);
-    let kelurahan_binaan = profiles
-        .iter()
-        .filter(|p| p.role == Role::Kelurahan && p.supervisor_id == Some(my_id))
-        .count();
+    let kelurahan_binaan = binaan_kel_ids.len();
 
     let mut kader_map: BTreeMap<Uuid, String> = BTreeMap::new();
     for p in profiles.iter() {

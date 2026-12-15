@@ -19,9 +19,9 @@ Dokumen ini disiapkan agar sesi AI / chat baru langsung memahami kondisi terkini
 
 ---
 
-## 2. Snapshot Progres Saat Ini (2026-12-14)
+## 2. Snapshot Progres Saat Ini (2026-12-15)
 
-- **Wave 0 (Foundation):** Selesai (`migrations/0001` .. `0004`, `seed.sql`, `situba-core`, `app` shell, Windows build).
+- **Wave 0 (Foundation):** Selesai (`migrations/0001` .. `0005`, `seed.sql`, `situba-core`, `app` shell, Windows build). Migration `0005_security_and_relation_hardening.sql` menambahkan pengetatan `is_active` pada RLS/trigger, penguncian `INSERT` skrining untuk `kader`, trigger cascade `sync_kelurahan_kaders_supervisor()`, serta validasi parent relasi saat registrasi (status: siap dijalankan di SQL Editor Supabase live DB).
   - **Materi PDF & Flipbook 3D:** `materials.rs` + `css.rs` + `app/assets/situba-flipbook.js` (engine GPU 3D `rotateY` lokal via `include_str!`, tanpa CDN, `display: none/block` pada `.sb-leaf`/slot agar lembar lama tidak menimpa lembar baru) menghadirkan viewer Lembar Balik 3D mulus bebas glitch maju/mundur berurutan (`1, 2, 3, 4, 5, 6...` pada tampilan normal Portrait 1 halaman; `1–2, 3–4, 5–6...` langsung 2 halaman saat Fullscreen dengan `android_bridge::set_landscape_fullscreen` memutar layar Android otomatis ke *sensor-landscape*), drag pointer 1:1, panah keyboard, zoom `100%–200%`, thumbnail strip, dan tombol **Buka Lembar Balik** dengan 29 halaman `lembar-balik/page-01..29.webp` di bucket `materials`. Dalam mode **layar penuh (`fullscreen`)**, seluruh chrome UI (sidebar, topbar, bottom nav, footer, pill toolbar, thumbnail) disembunyikan sehingga hanya tampil buku flipbook penuh layar dan satu tombol tutup (`✕`) + `Esc`.
 - **Wave 2 (Full 4-Role Parity & UI/UX "Glassmorphism Hijau Puskesmas"):** Selesai & terverifikasi:
   - Tampilan Glassmorphism Hijau Puskesmas selaras Laravel referensi (`../SItuba`) tanpa CDN eksternal (`app/src/ui/css.rs`, `icons.rs`, `shell.rs`).
@@ -65,7 +65,7 @@ Dokumen ini disiapkan agar sesi AI / chat baru langsung memahami kondisi terkini
   - `ui/materials.rs`, `info.rs`, `profile.rs`, `components.rs`, `icons.rs`, `css.rs` (plus `app/assets/situba-flipbook.js` untuk engine flipbook GPU 3D).
 - **`supabase/`**:
   - Project ref live: `ulscxfhztlbxgpbsaxdr` (`https://ulscxfhztlbxgpbsaxdr.supabase.co`).
-  - Migrations terpasang berurutan: `0001_init.sql` .. `0004_full_feature_parity.sql`.
+  - Migrations berurutan: `0001_init.sql` .. `0005_security_and_relation_hardening.sql` (`0001`–`0004` applied; `0005` siap di-apply di SQL Editor live DB).
   - Akun demo (password `password123`): Pemda `081200000001`, Puskesmas `081200000002`, Kelurahan `081200000003`, Kader 1 `081200000004`, Kader 2 `081200000005`.
 
 ---
@@ -86,7 +86,7 @@ cargo build --manifest-path "d:\Coding\SItuba-rust\Cargo.toml" -p situba; if ($L
 
 1. **Auth & Registrasi:** Supabase Auth menggunakan email sintetis `{phone_digits}@situba.invalid` dengan `mailer_autoconfirm: true`. Akun dari `Register` dibuat oleh trigger `handle_new_user_registration()` dengan `is_active = false`, lalu `sign_up()` segera memanggil `sign_out()` jika sesi sementara terbentuk.
 2. **Status Suspek TBC:** Selalu dihitung di client melalui `situba_core::screening::is_suspect` (jangan membuat kolom status tersimpan di DB).
-3. **RLS Anti-Rekursi:** Jangan menulis subquery langsung ke `public.profiles` di dalam policy `public.profiles` — gunakan fungsi `SECURITY DEFINER` di schema `private` (`private.is_pemda()`, `private.is_puskesmas_kelurahan()`, `private.user_supervisor_id()`, dll.).
+3. **RLS Anti-Rekursi & Aktivasi:** Jangan menulis subquery langsung ke `public.profiles` di dalam policy `public.profiles` — gunakan fungsi `SECURITY DEFINER` di schema `private` (`private.current_user_role()`, `private.current_user_is_active()`, `private.is_puskesmas_kelurahan()`, `private.is_puskesmas_kader()`, `private.user_supervisor_id()`, dll.). Perubahan `kelurahan.supervisor_id` otomatis melakukan cascade ke `kader.supervisor_id` melalui trigger `sync_kelurahan_kaders_supervisor()`.
 4. **Dioxus 0.7 UI Rules:**
    - Clone `AppContext` (`let ctx_res = ctx.clone();`) sebelum masuk ke closure `use_resource`, `spawn`, atau `onclick`.
    - `pick_file` di `app/src/ui/components.rs` bersifat **`async`** (`Result<Option<PickedFile>, String>`) — di desktop memakai `rfd`, di Android memakai WebView `<input type="file">` terlepas + base64; panggil dari dalam `spawn(async move { ... })`.

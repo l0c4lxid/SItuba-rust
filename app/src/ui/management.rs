@@ -133,10 +133,10 @@ fn ProfileDirectory(
             DirectoryKind::Kaders => match my_role {
                 Role::Puskesmas => {
                     p.role == Role::Kader
-                        && (p.supervisor_id == Some(my_id)
-                            || p.kelurahan_user_id
-                                .map(|kid| binaan_kel_ids.contains(&kid))
-                                .unwrap_or(false))
+                        && match p.kelurahan_user_id {
+                            Some(kid) => binaan_kel_ids.contains(&kid),
+                            None => p.supervisor_id == Some(my_id),
+                        }
                 }
                 Role::Kelurahan => p.role == Role::Kader && p.kelurahan_user_id == Some(my_id),
                 Role::Pemda => p.role == Role::Kader,
@@ -572,7 +572,11 @@ fn ProfileDirectory(
                                                     td { style: "text-align:center;",
                                                         if kind == DirectoryKind::KelurahanBinaan {
                                                             if is_kel_active {
-                                                                span { class: "badge badge-ok", "Aktif" }
+                                                                if p.is_active {
+                                                                    span { class: "badge badge-ok", "Aktif" }
+                                                                } else {
+                                                                    span { class: "badge badge-warn", "Akun Belum Aktif" }
+                                                                }
                                                             } else if is_kel_pending {
                                                                 span { class: "badge badge-warn", "Menunggu" }
                                                             } else {
@@ -704,7 +708,11 @@ fn ProfileDirectory(
                                                 }
                                                 if kind == DirectoryKind::KelurahanBinaan {
                                                     if is_kel_active {
-                                                        span { class: "badge badge-ok", "Aktif" }
+                                                        if p.is_active {
+                                                            span { class: "badge badge-ok", "Aktif" }
+                                                        } else {
+                                                            span { class: "badge badge-warn", "Akun Belum Aktif" }
+                                                        }
                                                     } else if is_kel_pending {
                                                         span { class: "badge badge-warn", "Menunggu" }
                                                     } else {
@@ -1657,15 +1665,32 @@ pub fn UserDetail(user_id: Uuid, nav: Signal<Screen>) -> Element {
                                         if user.role == Role::Kader {
                                             div { class: "field span-6",
                                                 label { "Kelurahan" }
-                                                select {
-                                                    value: "{kelurahan_user_id}",
-                                                    onchange: move |e| kelurahan_user_id.set(e.value()),
-                                                    option { value: "", "Tidak ada" }
-                                                    for k in kelurahan_opts.iter() {
-                                                        option {
-                                                            value: "{k.id}",
-                                                            selected: k.id.to_string() == kelurahan_user_id(),
-                                                            "{k.name}"
+                                                {
+                                                    let kel_opts_change = kelurahan_opts.clone();
+                                                    rsx! {
+                                                        select {
+                                                            value: "{kelurahan_user_id}",
+                                                            onchange: move |e| {
+                                                                let val = e.value();
+                                                                kelurahan_user_id.set(val.clone());
+                                                                if let Ok(kid) = Uuid::parse_str(val.trim()) {
+                                                                    if let Some(kel) = kel_opts_change.iter().find(|k| k.id == kid) {
+                                                                        supervisor_id.set(
+                                                                            kel.supervisor_id
+                                                                                .map(|id| id.to_string())
+                                                                                .unwrap_or_default(),
+                                                                        );
+                                                                    }
+                                                                }
+                                                            },
+                                                            option { value: "", "Tidak ada" }
+                                                            for k in kelurahan_opts.iter() {
+                                                                option {
+                                                                    value: "{k.id}",
+                                                                    selected: k.id.to_string() == kelurahan_user_id(),
+                                                                    "{k.name}"
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
