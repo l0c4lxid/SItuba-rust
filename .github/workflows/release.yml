@@ -209,14 +209,6 @@ jobs:
     name: Build macOS (Apple Silicon & Intel)
     needs: prepare
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - rust_target: aarch64-apple-darwin
-            arch_slug: aarch64
-          - rust_target: x86_64-apple-darwin
-            arch_slug: x86_64
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -226,21 +218,17 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.rust_target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          key: macos-${{ matrix.rust_target }}
+          key: macos-all
 
-      - name: Build & bundle macOS .app
+      - name: Build & bundle macOS .app (Apple Silicon & Intel)
         run: |
-          cargo build --release -p situba --target "${{ matrix.rust_target }}"
-          APP_DIR="dist/SITUBA.app"
-          mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-          cp "target/${{ matrix.rust_target }}/release/situba" "$APP_DIR/Contents/MacOS/situba"
-          chmod +x "$APP_DIR/Contents/MacOS/situba"
-          cat > "$APP_DIR/Contents/Info.plist" <<EOF
+          mkdir -p dist
+          cat > "dist/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -266,14 +254,26 @@ jobs:
           </dict>
           </plist>
           EOF
-          ZIP_NAME="situba-v${{ needs.prepare.outputs.version }}-macos-${{ matrix.arch_slug }}.zip"
-          ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "dist/$ZIP_NAME"
-          rm -rf "$APP_DIR"
+
+          for pair in "aarch64-apple-darwin:aarch64" "x86_64-apple-darwin:x86_64"; do
+            RUST_TARGET="${pair%%:*}"
+            ARCH_SLUG="${pair##*:}"
+            cargo build --release -p situba --target "$RUST_TARGET"
+            APP_DIR="dist/SITUBA.app"
+            mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+            cp "target/${RUST_TARGET}/release/situba" "$APP_DIR/Contents/MacOS/situba"
+            chmod +x "$APP_DIR/Contents/MacOS/situba"
+            cp "dist/Info.plist" "$APP_DIR/Contents/Info.plist"
+            ZIP_NAME="situba-v${{ needs.prepare.outputs.version }}-macos-${ARCH_SLUG}.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "dist/$ZIP_NAME"
+            rm -rf "$APP_DIR"
+          done
+          rm -f "dist/Info.plist"
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: macos-${{ matrix.arch_slug }}
+          name: macos-all
           path: dist/*.zip
 
   build-android:
